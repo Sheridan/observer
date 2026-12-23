@@ -12,6 +12,8 @@ class Formatter:
         }
 
     def format(self, message):
+        """Render one delivery of an event without mutating the caller's copy."""
+        message = dict(message)
         st.ST.debugger().print("Incoming formatter", message)
         return self.process_message(self.get_template_content(message, message['rule_name']), message)
 

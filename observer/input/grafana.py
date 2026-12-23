@@ -40,13 +40,13 @@ class InputGrafana(InputPlugin, WebhookHelper):
             self.split_msg_and_send_parts(msg)
 
     def split_msg_and_send_parts(self, msg):
+        """Send one message per eval match so each part carries its own metric, value, and tags."""
         eval_matches = msg['evalMatches'].copy()
         msg.pop('evalMatches', None)
         for eval_match in eval_matches:
             eval_msg = msg.copy()
             eval_msg['matched_metric'] = eval_match['metric']
             eval_msg['matched_value'] = eval_match['value']
-            if eval_match['tags']:
-                for key, value in eval_match['tags']:
-                    eval_msg['matched_tag_{0}'.format(key)] = value
-            self.send_message_to_router(msg, self._options['outputs'])
+            for key, value in (eval_match.get('tags') or {}).items():
+                eval_msg['matched_tag_{0}'.format(key)] = value
+            self.send_message_to_router(eval_msg, self._options['outputs'])

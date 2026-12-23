@@ -35,6 +35,7 @@ class InputLogfile(InputPlugin, ThreadHelper):
                 log_stream.seek(position, 0)
 
     def check_log_streams(self, rule):
+        """Read a rule's file from the stored position, reporting unreadable files without stopping the loop."""
         try:
             with open(rule['path'], 'r') as log_stream:
                 self.seek_on_file(log_stream, rule)
@@ -46,7 +47,7 @@ class InputLogfile(InputPlugin, ThreadHelper):
                         if line:
                             self.on_entry(line, rule)
         except OSError as error:
-            print("Could not open/read file {0}: ".format(rule['path'], error))
+            print("Could not open/read file {0}: {1}".format(rule['path'], error))
 
     def on_entry(self, entry, rule):
         match_result = self.match_rule(rule, entry)

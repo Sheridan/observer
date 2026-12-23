@@ -16,10 +16,16 @@ class OutputTelegram(OutputPlugin):
         if self._options['ipv4']:
             self.set_ipv4_only()
 
+    def check_options(self):
+        """Default the optional IPv4-only setting so configurations without it start normally."""
+        if 'ipv4' not in self._options:
+            self._options['ipv4'] = False
+
     def set_ipv4_only(self):
         urllib3_cn.allowed_gai_family = allowed_gai_family
 
     def _query(self, method, params=None):
+        """Call a Bot API method, reporting transport and status failures without interrupting delivery."""
         url = 'https://api.telegram.org/bot{0}/{1}'.format(self._options['token'], method)
         try:
             st.ST.debugger().print('Sending', params)
@@ -27,7 +33,7 @@ class OutputTelegram(OutputPlugin):
             if r.status_code == 200:
                 st.ST.debugger().print('Api return:', r.json())
             else:
-                print('API returned status {0}: {1}'.format(r.status_code, r.content()))
+                print('API returned status {0}: {1}'.format(r.status_code, r.text))
         except Exception as e:
             print('Exception {0}'.format(e))
 
