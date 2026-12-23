@@ -1,3 +1,31 @@
+def test_render_failure_skips_delivery_and_observer_keeps_running(
+        observer, pseudo_bot_api, wait_for_webhook, post_alert, rendered_message, wait_until):
+    """An event whose template fails to render is skipped, and the observer keeps delivering others."""
+    # A rule-specific template referencing a field no event carries: StrictUndefined fails its render.
+    (observer.templates_folder / 'alert_a.j2').write_text('value: {{ missing_field }}\n')
+    webhook_port = observer.free_port()
+    config_path = observer.write_config(inputs={
+        'grafana': {
+            'listen': {'interface': '127.0.0.1', 'port': webhook_port},
+            'outputs': ['main'],
+        },
+    })
+    observer.start(config_path)
+    wait_for_webhook(webhook_port)
+    wait_until(lambda: len(pseudo_bot_api.send_message_posts()) == 1)
+
+    # Alert A renders through the broken template and is skipped; alert B has no rule template, so
+    # it falls through to the working default and is delivered.
+    post_alert(webhook_port, ruleName='Alert A', message='broken render')
+    post_alert(webhook_port, ruleName='Alert B', message='working render')
+
+    wait_until(lambda: len(pseudo_bot_api.send_message_posts()) == 2)
+    assert observer.is_running()
+    rule_name, fields = rendered_message(pseudo_bot_api.send_message_posts()[1]['form']['text'])
+    assert rule_name == 'alert_b'
+    assert fields['full_message'] == '[Alert B] working render'
+
+
 def test_delivery_failures_are_non_fatal(observer, pseudo_bot_api, wait_for_webhook,
                                          post_alert, rendered_message, wait_until):
     """A failing Bot API keeps the observer alive and later deliveries succeed again."""

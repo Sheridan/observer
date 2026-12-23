@@ -32,7 +32,7 @@ FAKE_BOT_TOKEN = 'integration-test-token'
 GRAFANA_WEBHOOK_PATH = '/grafana/'
 
 # Fallback template every event renders through when no rule-specific one exists.
-DEFAULT_TEMPLATE_CONTENT = '{$rule_name}\n{$__all__}'
+DEFAULT_TEMPLATE_CONTENT = '{{ rule_name }}\n{{ _all_ }}'
 
 # Generous default so thread- and subprocess-based delivery has time to settle.
 DEFAULT_TIMEOUT_SECONDS = 20.0
@@ -124,7 +124,7 @@ class ObserverRunner:
         # Templates folder holding the fallback template every event renders through.
         self._templates_folder = tmp_path / 'templates'
         self._templates_folder.mkdir()
-        (self._templates_folder / 'default.tpl').write_text(DEFAULT_TEMPLATE_CONTENT + '\n')
+        (self._templates_folder / 'default.j2').write_text(DEFAULT_TEMPLATE_CONTENT + '\n')
         self._process = None
         self._stdout_file = None
         self._stderr_file = None
@@ -133,6 +133,11 @@ class ObserverRunner:
     def storage_folder(self):
         """Folder the observer persists session state into."""
         return str(self._storage_folder)
+
+    @property
+    def templates_folder(self):
+        """Folder holding the templates the observer renders events through."""
+        return self._templates_folder
 
     def free_port(self):
         """Bind port 0 and release it, returning a port the observer can likely bind."""

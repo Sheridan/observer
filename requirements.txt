@@ -1,0 +1,5 @@
+# Runtime dependencies needed to run the observer.
+Jinja2
+bottle
+requests
+PyYAML
