@@ -28,25 +28,52 @@ class InputGrafana(InputPlugin, WebhookHelper):
                 self._options['listen']['port'] = LISTEN_PORT
 
     def webhook(self, body):
-        data = json.loads(body)
-        st.ST.debugger().print('Grafana incoming', data)
-        msg = self.make_message(data)
-        msg['rule_name'] = self.make_rule_name(msg['ruleName'])
-        msg['full_message'] = "[{0}] {1}".format(data['ruleName'], data['message'])
-        if not msg['evalMatches']:
-            msg.pop('evalMatches', None)
-            self.send_message_to_router(msg, self._options['outputs'])
-        else:
-            self.split_msg_and_send_parts(msg)
+        """Fan a unified-alerting payload out into one event per alert; reject malformed payloads with HTTP 400."""
+        payload = self.parse_payload(body)
+        if payload is None:
+            return 400
+        st.ST.debugger().print('Grafana incoming', payload)
+        for alert in payload['alerts']:
+            self.send_message_to_router(self.make_event(payload, alert), self._options['outputs'])
 
-    def split_msg_and_send_parts(self, msg):
-        """Send one message per eval match so each part carries its own metric, value, and tags."""
-        eval_matches = msg['evalMatches'].copy()
-        msg.pop('evalMatches', None)
-        for eval_match in eval_matches:
-            eval_msg = msg.copy()
-            eval_msg['matched_metric'] = eval_match['metric']
-            eval_msg['matched_value'] = eval_match['value']
-            for key, value in (eval_match.get('tags') or {}).items():
-                eval_msg['matched_tag_{0}'.format(key)] = value
-            self.send_message_to_router(eval_msg, self._options['outputs'])
+    def parse_payload(self, body):
+        """Parse the webhook body into a unified-alerting payload, logging the reason and returning None when it must be rejected."""
+        try:
+            payload = json.loads(body)
+        except ValueError:
+            self.reject('body is not valid JSON')
+            return None
+        if not isinstance(payload, dict):
+            self.reject('body is not a JSON object')
+            return None
+        alerts = payload.get('alerts')
+        if not isinstance(alerts, list) or not alerts:
+            self.reject('payload carries no non-empty alerts array')
+            return None
+        for index, alert in enumerate(alerts):
+            if self.alert_name(alert) is None:
+                self.reject('alert #{0} carries no labels.alertname'.format(index))
+                return None
+        return payload
+
+    def reject(self, reason):
+        """Log why a payload is rejected; the webhook answers such requests with HTTP 400."""
+        print('Rejecting grafana webhook payload: {0}'.format(reason), flush=True)
+
+    def alert_name(self, alert):
+        """The alert's labels.alertname when it is a non-empty string, otherwise None."""
+        labels = alert.get('labels') if isinstance(alert, dict) else None
+        alertname = labels.get('alertname') if isinstance(labels, dict) else None
+        return alertname if isinstance(alertname, str) and alertname else None
+
+    def make_event(self, payload, alert):
+        """Build one event for an alert: every group field except the alerts array, overridden by the alert's own fields."""
+        event = {key: value for key, value in payload.items() if key != 'alerts'}
+        event.update(alert)
+        event = self.make_message(event)
+        alertname = self.alert_name(alert)
+        event['rule_name'] = self.make_rule_name(alertname)
+        annotations = alert.get('annotations') or {}
+        text = annotations.get('summary') or annotations.get('description')
+        event['full_message'] = '[{0}] {1}'.format(alertname, text) if text else '[{0}]'.format(alertname)
+        return event

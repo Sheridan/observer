@@ -22,12 +22,73 @@ The system SHALL accept Grafana alert notifications as HTTP POST requests at the
 
 ### Requirement: Event derived from alert payload
 
-The system SHALL treat the received JSON object as the event data, SHALL derive the event's rule name from the alert's `ruleName` by lowercasing it and replacing runs of non-alphanumeric characters with underscores, and SHALL set the full message to "[ruleName] message".
+The system SHALL derive each event's rule name from the alert's `labels.alertname` by lowercasing it and replacing runs of non-alphanumeric characters with underscores, and SHALL set the event's full message to "[alertname] text", where text is the alert's `annotations.summary` when it is present and non-empty, and its `annotations.description` otherwise.
 
 #### Scenario: Alert with rule name
 
-- **WHEN** an alert with `ruleName` "High CPU > 90%" and `message` "cpu is high" is received
+- **WHEN** an alert with `labels.alertname` "High CPU > 90%" and `annotations.summary` "cpu is high" is received
 - **THEN** the event's rule name is "high_cpu_90_" and its full message is "[High CPU > 90%] cpu is high"
+
+#### Scenario: Alert without summary falls back to description
+
+- **GIVEN** an alert whose annotations carry `description` "disk is filling up" but no `summary`
+- **WHEN** the alert is received
+- **THEN** the event's full message is "[alertname] disk is filling up"
+
+### Requirement: One event per alert in the payload
+
+The system SHALL create exactly one event per entry of the payload's `alerts` array, regardless of that entry's `status`.
+
+#### Scenario: Grouped payload fans out into events
+
+- **WHEN** a POST carrying two alerts in its `alerts` array is received
+- **THEN** two events are created, one per alert
+
+#### Scenario: Resolved alert produces an event
+
+- **WHEN** an alert whose `status` is `resolved` is received
+- **THEN** an event is created for it and delivered like any other alert
+
+### Requirement: Alert events inherit the payload's group fields
+
+Each event SHALL carry every top-level field of the received payload except the `alerts` array itself, overridden by the fields of the alert the event represents; when the payload and the alert both define `status`, the alert's `status` takes precedence.
+
+#### Scenario: Group context on every event
+
+- **GIVEN** a payload whose top level carries `commonLabels` {team: blue} and two alerts
+- **WHEN** the payload is received
+- **THEN** each of the two events carries `commonLabels` {team: blue}
+
+#### Scenario: Alert status overrides group status
+
+- **GIVEN** a payload whose top-level `status` is `firing` and whose second alert has `status` `resolved`
+- **WHEN** the payload is received
+- **THEN** the first alert's event carries `status` `firing` and the second alert's event carries `status` `resolved`
+
+#### Scenario: Events do not carry the alerts array
+
+- **WHEN** a payload is received
+- **THEN** no event carries an `alerts` field
+
+### Requirement: Malformed payloads are rejected
+
+The system SHALL answer a request with HTTP 400 and log the rejection, without creating any event, when the body is not a valid JSON object, when the object has no non-empty `alerts` array, or when any entry of `alerts` lacks `labels.alertname`.
+
+#### Scenario: Invalid JSON body
+
+- **WHEN** a POST with a body that is not valid JSON arrives
+- **THEN** the request is answered with HTTP 400 and no event is created
+
+#### Scenario: Payload without alerts
+
+- **WHEN** a POST with a JSON object that has no `alerts` array arrives
+- **THEN** the request is answered with HTTP 400 and no event is created
+
+#### Scenario: Alert without alert name
+
+- **GIVEN** a payload whose second alert has no `labels.alertname`
+- **WHEN** the payload is received
+- **THEN** the request is answered with HTTP 400 and no event is created
 
 ### Requirement: Routing to configured outputs
 
@@ -37,26 +98,3 @@ The system SHALL route each derived event to the output targets listed in the gr
 
 - **WHEN** an alert produces an event and the input configuration lists output targets
 - **THEN** the event is delivered to each listed target
-
-### Requirement: Delivery without eval matches
-
-When an alert's `evalMatches` list is empty, the system SHALL deliver a single message for the alert to the configured outputs.
-
-#### Scenario: Alert without eval matches
-
-- **WHEN** an alert with an empty `evalMatches` list is received
-- **THEN** one message is delivered to the configured outputs
-
-### Requirement: Split delivery with eval matches
-
-When an alert's `evalMatches` list is non-empty, the system SHALL deliver one message per eval match to the configured outputs. Each message SHALL carry the alert event's fields plus `matched_metric` and `matched_value` of its match, and SHALL NOT carry the `evalMatches` list; each tag of the match SHALL appear as an individual `matched_tag_<key>` field.
-
-#### Scenario: Multiple eval matches
-
-- **WHEN** an alert with two eval matches is received
-- **THEN** two messages are delivered to the configured outputs, each carrying its own match's metric and value
-
-#### Scenario: Eval match with tags
-
-- **WHEN** an eval match carries tags
-- **THEN** each tag is rendered as its own `matched_tag_<key>` field and delivery completes without error

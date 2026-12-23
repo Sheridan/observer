@@ -16,45 +16,71 @@ def webhook_port(observer, wait_for_webhook):
     return port
 
 
-def test_alert_without_eval_matches_is_delivered_once(observer, pseudo_bot_api, webhook_port,
-                                                      post_alert, rendered_message, wait_until):
-    """A plain alert produces exactly one sendMessage with the rendered template content."""
+def test_single_alert_payload_is_delivered_with_derived_rule_name_and_message(
+        observer, pseudo_bot_api, webhook_port, post_alert, unified_alert,
+        rendered_message, wait_until):
+    """One alert renders one message whose rule name and full message derive from the alert's fields."""
     wait_until(lambda: len(pseudo_bot_api.send_message_posts()) == 1)
 
-    post_alert(webhook_port, ruleName='High CPU > 90%', message='cpu is high')
+    post_alert(webhook_port, alerts=[unified_alert('High CPU > 90%', 'cpu is high')])
 
     wait_until(lambda: len(pseudo_bot_api.send_message_posts()) == 2)
     assert len(pseudo_bot_api.send_message_posts()) == 2
     rule_name, fields = rendered_message(pseudo_bot_api.send_message_posts()[1]['form']['text'])
     assert rule_name == 'high_cpu_90_'
     assert fields['full_message'] == '[High CPU > 90%] cpu is high'
-    assert fields['ruleName'] == 'High CPU > 90%'
-    assert 'evalMatches' not in fields
+    assert fields['labels'] == {'alertname': 'High CPU > 90%'}
+    assert 'alerts' not in fields
 
 
-def test_alert_with_eval_matches_is_split_per_match(observer, pseudo_bot_api, webhook_port,
-                                                    post_alert, rendered_message, wait_until):
-    """Each eval match renders its own message; the batch delivers them merged in arrival order."""
+def test_multi_alert_payload_fans_out_into_one_delivery_per_alert(
+        observer, pseudo_bot_api, webhook_port, post_alert, unified_alert,
+        rendered_message, wait_until):
+    """A POST carrying two alerts delivers one rendered message per alert, each with the group context."""
     wait_until(lambda: len(pseudo_bot_api.send_message_posts()) == 1)
 
-    post_alert(webhook_port, ruleName='Disk pressure', message='disk is filling up', evalMatches=[
-        {'metric': 'cpu', 'value': 95},
-        {'metric': 'mem', 'value': 80, 'tags': {'host': 'srv1'}},
-    ])
+    post_alert(webhook_port,
+               alerts=[
+                   unified_alert('High CPU > 90%', 'cpu is high'),
+                   unified_alert('Disk pressure', 'disk is filling up', status='resolved'),
+               ],
+               commonLabels={'team': 'blue'})
 
-    # Both split messages are buffered together and reach the Bot API as one merged
-    # batch: a single request carrying both renderings separated by the separator line.
+    # Both events are buffered together and reach the Bot API as one merged batch: a single
+    # request carrying both renderings separated by the separator line.
     wait_until(lambda: len(pseudo_bot_api.send_message_posts()) == 2)
     assert len(pseudo_bot_api.send_message_posts()) == 2
     merged_text = pseudo_bot_api.send_message_posts()[1]['form']['text']
     first_part, second_part = merged_text.split('\n➿\n')
-    _, first = rendered_message(first_part)
-    _, second = rendered_message(second_part)
-    assert first['matched_metric'] == 'cpu'
-    assert first['matched_value'] == 95
-    assert 'matched_tag_host' not in first
-    assert second['matched_metric'] == 'mem'
-    assert second['matched_value'] == 80
-    assert second['matched_tag_host'] == 'srv1'
-    assert 'evalMatches' not in first
-    assert 'evalMatches' not in second
+    first_name, first = rendered_message(first_part)
+    second_name, second = rendered_message(second_part)
+    assert first_name == 'high_cpu_90_'
+    assert second_name == 'disk_pressure'
+    assert first['full_message'] == '[High CPU > 90%] cpu is high'
+    assert second['full_message'] == '[Disk pressure] disk is filling up'
+    assert first['status'] == 'firing'
+    assert second['status'] == 'resolved'
+    assert first['commonLabels'] == {'team': 'blue'}
+    assert second['commonLabels'] == {'team': 'blue'}
+    # Neither rendering carries the alerts array nor any field the legacy format derived.
+    for fields in (first, second):
+        assert 'alerts' not in fields
+        assert 'evalMatches' not in fields
+        assert 'matched_metric' not in fields
+        assert 'matched_value' not in fields
+        assert not any(key.startswith('matched_tag_') for key in fields)
+
+
+def test_resolved_alert_is_delivered(observer, pseudo_bot_api, webhook_port, post_alert,
+                                     unified_alert, rendered_message, wait_until):
+    """An alert whose status is resolved reaches the Bot API like any other alert."""
+    wait_until(lambda: len(pseudo_bot_api.send_message_posts()) == 1)
+
+    post_alert(webhook_port, alerts=[unified_alert('Old problem', 'all clear', status='resolved')])
+
+    wait_until(lambda: len(pseudo_bot_api.send_message_posts()) == 2)
+    assert len(pseudo_bot_api.send_message_posts()) == 2
+    rule_name, fields = rendered_message(pseudo_bot_api.send_message_posts()[1]['form']['text'])
+    assert rule_name == 'old_problem'
+    assert fields['status'] == 'resolved'
+    assert fields['full_message'] == '[Old problem] all clear'

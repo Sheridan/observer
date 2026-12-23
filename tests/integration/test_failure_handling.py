@@ -1,5 +1,6 @@
 def test_render_failure_skips_delivery_and_observer_keeps_running(
-        observer, pseudo_bot_api, wait_for_webhook, post_alert, rendered_message, wait_until):
+        observer, pseudo_bot_api, wait_for_webhook, post_alert, unified_alert,
+        rendered_message, wait_until):
     """An event whose template fails to render is skipped, and the observer keeps delivering others."""
     # A rule-specific template referencing a field no event carries: StrictUndefined fails its render.
     (observer.templates_folder / 'alert_a.j2').write_text('value: {{ missing_field }}\n')
@@ -16,8 +17,8 @@ def test_render_failure_skips_delivery_and_observer_keeps_running(
 
     # Alert A renders through the broken template and is skipped; alert B has no rule template, so
     # it falls through to the working default and is delivered.
-    post_alert(webhook_port, ruleName='Alert A', message='broken render')
-    post_alert(webhook_port, ruleName='Alert B', message='working render')
+    post_alert(webhook_port, alerts=[unified_alert('Alert A', 'broken render')])
+    post_alert(webhook_port, alerts=[unified_alert('Alert B', 'working render')])
 
     wait_until(lambda: len(pseudo_bot_api.send_message_posts()) == 2)
     assert observer.is_running()
@@ -27,7 +28,7 @@ def test_render_failure_skips_delivery_and_observer_keeps_running(
 
 
 def test_delivery_failures_are_non_fatal(observer, pseudo_bot_api, wait_for_webhook,
-                                         post_alert, rendered_message, wait_until):
+                                         post_alert, unified_alert, rendered_message, wait_until):
     """A failing Bot API keeps the observer alive and later deliveries succeed again."""
     pseudo_bot_api.set_response(500)
     webhook_port = observer.free_port()
@@ -44,7 +45,7 @@ def test_delivery_failures_are_non_fatal(observer, pseudo_bot_api, wait_for_webh
     # recorded as a failed attempt like every other Bot API call.
     wait_until(lambda: len(pseudo_bot_api.send_message_posts()) == 1)
 
-    post_alert(webhook_port, ruleName='Failing alert', message='first alert')
+    post_alert(webhook_port, alerts=[unified_alert('Failing alert', 'first alert')])
 
     wait_until(lambda: len(pseudo_bot_api.send_message_posts()) == 2)
     assert observer.is_running()
@@ -55,7 +56,7 @@ def test_delivery_failures_are_non_fatal(observer, pseudo_bot_api, wait_for_webh
     assert failed_fields['full_message'] == '[Failing alert] first alert'
 
     pseudo_bot_api.set_response(200)
-    post_alert(webhook_port, ruleName='Recovered alert', message='second alert')
+    post_alert(webhook_port, alerts=[unified_alert('Recovered alert', 'second alert')])
 
     wait_until(lambda: len(pseudo_bot_api.send_message_posts()) == 3)
     assert observer.is_running()

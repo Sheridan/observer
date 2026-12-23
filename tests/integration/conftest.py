@@ -266,13 +266,30 @@ def rendered_message(text):
     return rule_name, json.loads(payload)
 
 
-def post_grafana_alert(webhook_port, **alert_fields):
-    """POST an alert payload to the observer's grafana webhook, requiring an accepted response."""
-    alert = {'ruleName': 'Test rule', 'message': 'something happened', 'evalMatches': []}
+def unified_alert(alertname='Test rule', summary='something happened', **alert_fields):
+    """Build one unified-format alert carrying the given alertname and summary annotation, overridable per call."""
+    alert = {
+        'labels': {'alertname': alertname},
+        'annotations': {'summary': summary},
+    }
     alert.update(alert_fields)
+    return alert
+
+
+def unified_payload(alerts=None, **group_fields):
+    """Build a unified-alerting webhook payload: group fields plus an alerts array holding one alert by default."""
+    if alerts is None:
+        alerts = [unified_alert()]
+    payload = {'receiver': 'webhook', 'orgId': 1, 'status': 'firing', 'alerts': alerts}
+    payload.update(group_fields)
+    return payload
+
+
+def post_grafana_alert(webhook_port, alerts=None, **group_fields):
+    """POST a unified-format payload to the observer's grafana webhook, requiring an accepted response."""
     response = requests.post(
         'http://127.0.0.1:{0}{1}'.format(webhook_port, GRAFANA_WEBHOOK_PATH),
-        json=alert,
+        json=unified_payload(alerts=alerts, **group_fields),
         timeout=5,
     )
     response.raise_for_status()
@@ -315,5 +332,11 @@ def rendered_message_helper():
 
 @pytest.fixture(name='post_alert')
 def post_alert_helper():
-    """Poster for grafana webhook alerts with sensible default fields."""
+    """Poster for unified-format grafana webhook payloads with sensible default fields."""
     return post_grafana_alert
+
+
+@pytest.fixture(name='unified_alert')
+def unified_alert_helper():
+    """Builder for single unified-format alerts with sensible default fields."""
+    return unified_alert
