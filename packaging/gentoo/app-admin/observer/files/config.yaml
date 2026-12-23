@@ -1,0 +1,56 @@
+---
+debug: no
+
+# Route outbound requests through a proxy: set `enabled` to yes and fill in
+# real credentials. A proxy section without an `enabled` key counts as enabled.
+proxy:
+  enabled: no
+  host: 11.12.13.14
+  port: 1080
+  type: socks5
+  user: username
+  pass: p!a$$w0rd
+
+session_storage:
+  storage_folder: /var/lib/observer/storage
+
+formatter:
+  templates_path: /etc/observer/templates
+
+output:
+  telegram:
+    # Placeholder bot token — replace it with the real one.
+    token: 'AAAAA:BBBBB'
+    targets:
+    - name: Observers
+      destination:
+        rooms:
+        - '-12345677890'
+
+input:
+  grafana:
+    listen:
+      interface: 0.0.0.0
+      port: 3214
+    outputs:
+    - Observers
+
+  journald:
+    rules:
+    - name: new_session
+      match:
+        positive: '^.*Started Session (?P<session_id>.+?) of user (?P<user>.+?)\.$'
+        negative: ''
+      outputs:
+      - Observers
+
+  logfile:
+    rules:
+    - name: test
+      identifier: sometest
+      match:
+        positive: '^.*test (?P<one>.+?) (?P<two>.+?) test.*$'
+        negative: 'foo'
+      path: /var/log/test.log
+      outputs:
+      - Observers

@@ -1,0 +1,13 @@
+[Unit]
+Description=Observer message router
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=observer
+Group=observer
+ExecStart=/usr/bin/observer /etc/observer/config.yaml
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

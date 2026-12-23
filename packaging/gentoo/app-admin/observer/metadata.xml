@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+  <maintainer type="person">
+    <name>Maxim Gorlov</name>
+    <email>gorlov.maxim@gmail.com</email>
+  </maintainer>
+  <upstream>
+    <remote-id type="github">Sheridan/observer</remote-id>
+  </upstream>
+  <longdescription>
+    Observer is a template-driven many-to-many message router: it watches the
+    system journal, logfiles, and a Grafana webhook, matches events against
+    configured rules, and delivers the matches to Telegram chat rooms through
+    Jinja2 templates.
+  </longdescription>
+</pkgmetadata>

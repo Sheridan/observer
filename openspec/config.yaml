@@ -33,12 +33,21 @@ context: |
   - project documentation lives in `doc`;
   - each configuration example is a self-contained `examples/<example>/`
     directory holding its own config, templates, and storage;
+  - packaging artifacts live in `packaging/` — the Gentoo portage overlay
+    under `packaging/gentoo`;
   - `trash/` is the single home for disposable content — the project
     environment (`trash/.venv`), temporary files, and temporary scripts —
     gitignored, never tracked.
 
   New files are created in the directory matching their kind; source code,
   tests, documentation, and examples never go anywhere else.
+
+  # Packaging freshness
+
+  When exploring or planning a change, check whether the Gentoo packaging
+  under `packaging/gentoo` needs updating — dependencies from
+  `pyproject.toml`, the Python version, installed files, the systemd unit —
+  and fold any needed update into the change or report it to the user.
 
 operations:
   apply:
