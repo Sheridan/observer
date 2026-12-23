@@ -5,3 +5,6 @@ __pycache__/
 # Test config with real data (repo root only; nested config files are tracked)
 /config.yaml
 examples/*/storage/*
+
+# Disposable content: project environment, temporary files, temporary scripts
+trash/

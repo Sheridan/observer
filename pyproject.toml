@@ -1,0 +1,20 @@
+# Dependency declaration for the observer project.
+# Virtual project on purpose: no [build-system], so uv syncs dependencies only
+# and the observer itself stays run from src/ via PYTHONPATH.
+[project]
+name = "observer"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = [
+    "Jinja2",
+    "bottle",
+    "requests",
+    "PyYAML",
+    # Journal input; source distribution, built against the host libsystemd.
+    "systemd-python",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+]

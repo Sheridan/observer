@@ -32,7 +32,10 @@ context: |
   - integration tests live in `tests/integration`;
   - project documentation lives in `doc`;
   - each configuration example is a self-contained `examples/<example>/`
-    directory holding its own config, templates, and storage.
+    directory holding its own config, templates, and storage;
+  - `trash/` is the single home for disposable content — the project
+    environment (`trash/.venv`), temporary files, and temporary scripts —
+    gitignored, never tracked.
 
   New files are created in the directory matching their kind; source code,
   tests, documentation, and examples never go anywhere else.

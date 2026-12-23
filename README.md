@@ -3,12 +3,19 @@ Message router `many to many` with templates
 
 ## Tests
 
-Install the development requirements and run the suite:
+The test suite runs inside an isolated project environment built by
+[uv](https://docs.astral.sh/uv/) from the committed `pyproject.toml` and
+`uv.lock`. Nothing is installed on the host; the environment lives in the
+gitignored `trash/.venv`. `uv` is the only tool that must be on PATH —
+building the `systemd-python` dependency additionally needs a C compiler and
+the libsystemd headers on the host.
 
 ```bash
-pip install -r requirements-dev.txt
 make test
 ```
+
+The first run creates `trash/.venv` from the lockfile. `make clean` removes
+the environment and all caches; the next `make test` rebuilds it.
 
 The suite has two layers:
 

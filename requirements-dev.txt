@@ -1,2 +1,0 @@
-# Development-only dependencies needed to run the test suite.
-pytest
