@@ -46,19 +46,22 @@ def query_recorder(monkeypatch):
 
 
 class ControllableBotApi:
-    """A switchable fake Bot API: records every call and fails chosen tokens or all of them."""
+    """A switchable fake Bot API: records every call and fails chosen tokens, rooms, or all of them."""
 
     def __init__(self):
         # One entry per recorded call: the request URL, its form fields, and its proxies.
         self.calls = []
         # Tokens whose calls raise a transport error; empty means no token fails.
         self.failing_tokens = set()
-        # When set, every call raises regardless of its token.
+        # Rooms whose calls raise a transport error; empty means no room fails.
+        self.failing_rooms = set()
+        # When set, every call raises regardless of its token or room.
         self.fail_everything = False
 
     def handle(self, url, data=None, proxies=None):
         self.calls.append({'url': url, 'data': data, 'proxies': proxies})
-        if self.fail_everything or bot_token_in_url(url) in self.failing_tokens:
+        chat_id = data.get('chat_id') if data else None
+        if self.fail_everything or bot_token_in_url(url) in self.failing_tokens or chat_id in self.failing_rooms:
             raise ConnectionError('fake Bot API failure')
         return FakeResponse()
 
@@ -108,6 +111,19 @@ def wait_for_recorded_posts(posts, count, timeout=5.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if len(posts) >= count:
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def wait_until(predicate, attempts=500):
+    """Poll the predicate with short real sleeps until it holds or the attempts run out; True when it holds.
+
+    Unlike wait_for_recorded_posts it does not read the monotonic clock, so it
+    stays bounded while the retry_clock fixture has that clock patched.
+    """
+    for _ in range(attempts):
+        if predicate():
             return True
         time.sleep(0.01)
     return False
@@ -202,7 +218,7 @@ def test_flush_sends_one_merged_message_per_room(options, query_recorder, build_
     output.send_message('first', 'main')
     output.send_message('second', 'main')
     assert queries == []
-    output._tick()
+    output._buffer.tick()
     assert queries == [
         {'method': 'sendMessage', 'params': {
             'chat_id': '1001',
@@ -225,7 +241,7 @@ def test_flush_uses_the_configured_separator(options, query_recorder, build_outp
     queries = query_recorder(output)
     output.send_message('first', 'main')
     output.send_message('second', 'main')
-    output._tick()
+    output._buffer.tick()
     assert queries[0]['params']['text'] == 'first\n----\nsecond'
 
 
@@ -240,8 +256,8 @@ def test_dispatcher_flushes_at_the_configured_interval(options, recorded_posts, 
 def test_empty_buffers_are_not_sent(options, recorded_posts, build_output):
     """Ticks with nothing buffered make no Bot API request for any target."""
     output = build_output(options)
-    output._tick()
-    output._tick()
+    output._buffer.tick()
+    output._buffer.tick()
     assert recorded_posts == []
 
 
@@ -249,8 +265,8 @@ def test_flushed_buffer_is_not_sent_twice(options, recorded_posts, build_output)
     """A target's messages are delivered once: the second tick finds its buffer empty."""
     output = build_output(options)
     output.send_message('hello', 'main')
-    output._tick()
-    output._tick()
+    output._buffer.tick()
+    output._buffer.tick()
     assert len(recorded_posts) == 1
 
 
@@ -260,7 +276,7 @@ def test_send_immediate_bypasses_the_buffer(options, recorded_posts, build_outpu
     output.send_immediate('alive', 'main')
     assert len(recorded_posts) == 1
     assert recorded_posts[0]['data']['text'] == 'alive'
-    output._tick()
+    output._buffer.tick()
     assert len(recorded_posts) == 1
 
 
@@ -268,7 +284,7 @@ def test_messages_to_unknown_targets_are_not_buffered(options, recorded_posts, b
     """Messages addressed to a target the plugin does not define are silently skipped."""
     output = build_output(options)
     output.send_message('hello', 'nonexistent')
-    output._tick()
+    output._buffer.tick()
     assert recorded_posts == []
 
 
@@ -290,7 +306,7 @@ def test_delivery_falls_back_to_the_next_bot(options, bot_api, build_output):
     output.send_immediate('hello', 'main')
     assert [bot_token_in_url(call['url']) for call in bot_api.calls] == ['token-a', 'token-b']
     assert bot_api.calls[1]['data']['text'] == 'hello'
-    assert output._pending_batches == []
+    assert output._buffer.pending_count() == 0
 
 
 def test_a_fully_failed_delivery_tries_every_token_once_without_repeats(options, bot_api, build_output):
@@ -298,9 +314,9 @@ def test_a_fully_failed_delivery_tries_every_token_once_without_repeats(options,
     bot_api.fail_everything = True
     output = build_output(options, tokens=['token-a', 'token-b', 'token-c'])
     output.send_message('hello', 'main')
-    output._tick()
+    output._buffer.tick()
     assert [bot_token_in_url(call['url']) for call in bot_api.calls] == ['token-a', 'token-b', 'token-c']
-    assert len(output._pending_batches) == 1
+    assert output._buffer.pending_count() == 1
 
 
 def test_pending_batch_is_retried_only_after_the_retry_timeout(options, bot_api, retry_clock, build_output):
@@ -308,18 +324,38 @@ def test_pending_batch_is_retried_only_after_the_retry_timeout(options, bot_api,
     bot_api.fail_everything = True
     output = build_output(options, tokens=['token-a', 'token-b'], retry_timeout=30)
     output.send_message('hello', 'main')
-    output._tick()
+    output._buffer.tick()
     assert len(bot_api.calls) == 2
 
     # The deadline has not passed yet: the tick leaves the pending batch alone.
-    output._tick()
+    output._buffer.tick()
     assert len(bot_api.calls) == 2
 
     retry_clock['now'] += 30
     bot_api.fail_everything = False
-    output._tick()
+    output._buffer.tick()
     assert [bot_token_in_url(call['url']) for call in bot_api.calls[2:]] == ['token-a']
-    assert output._pending_batches == []
+    assert output._buffer.pending_count() == 0
+
+
+def test_a_partially_failed_batch_is_retried_to_its_failed_room_only(options, bot_api, retry_clock, build_output):
+    """A batch that failed for one room is retried to that room only: the delivered room never gets a duplicate."""
+    bot_api.failing_rooms.add('1002')
+    output = build_output(options, targets=[
+        {'name': 'main', 'destination': {'rooms': ['1001', '1002']}},
+    ])
+    output.send_message('hello', 'main')
+    output._buffer.tick()
+    # The flush reaches both rooms; only room 1002's failure stays pending.
+    assert [call['data']['chat_id'] for call in bot_api.calls] == ['1001', '1002']
+    assert output._buffer.pending_count() == 1
+
+    # With the API healthy again, the retry goes only to the failed room.
+    bot_api.failing_rooms.clear()
+    retry_clock['now'] += 30
+    output._buffer.tick()
+    assert [call['data']['chat_id'] for call in bot_api.calls] == ['1001', '1002', '1002']
+    assert output._buffer.pending_count() == 0
 
 
 def test_pending_batches_are_not_persisted_across_restarts(options, bot_api, build_output):
@@ -327,28 +363,29 @@ def test_pending_batches_are_not_persisted_across_restarts(options, bot_api, bui
     bot_api.fail_everything = True
     output = build_output(options)
     output.send_message('hello', 'main')
-    output._tick()
-    assert len(output._pending_batches) == 1
+    output._buffer.tick()
+    assert output._buffer.pending_count() == 1
     restarted = build_output(options)
-    assert restarted._pending_batches == []
+    assert restarted._buffer.pending_count() == 0
 
 
 def test_total_api_outage_never_kills_buffering_or_the_dispatcher(options, bot_api, retry_clock, build_output):
     """Failing Bot API calls are reported without killing the dispatcher; delivery resumes after the outage."""
     bot_api.fail_everything = True
-    output = build_output(options)
+    # A short flush interval makes the dispatcher thread itself do every flush
+    # and retry, so the test observes the thread surviving the whole outage.
+    output = build_output(options, flush_interval=0.05)
     output.send_message('first', 'main')
-    output._tick()
-    assert output._dispatcher.is_alive()
+    assert wait_until(lambda: len(bot_api.calls) == 1)
+    assert wait_until(lambda: output._buffer.pending_count() == 1)
 
     output.send_message('second', 'main')
-    output._tick()
-    assert output._dispatcher.is_alive()
-    assert len(output._pending_batches) == 2
+    assert wait_until(lambda: len(bot_api.calls) == 2)
+    assert wait_until(lambda: output._buffer.pending_count() == 2)
 
+    # After the outage ends, the very same dispatcher thread delivers both retries.
     bot_api.fail_everything = False
     retry_clock['now'] += 30
-    output._tick()
-    assert output._dispatcher.is_alive()
-    assert output._pending_batches == []
+    assert wait_until(lambda: len(bot_api.calls) == 4)
+    assert output._buffer.pending_count() == 0
     assert {call['data']['text'] for call in bot_api.calls} == {'first', 'second'}

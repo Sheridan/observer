@@ -8,7 +8,7 @@ Delivery of formatted messages to Telegram chats via the Bot API: per-target roo
 
 ### Requirement: Message delivery to rooms
 
-The system SHALL deliver each merged batch to every chat room configured on the addressed target, by calling the Telegram Bot API `sendMessage` method once per room per flush. Delivery is asynchronous: rendered messages accumulate in a per-target buffer and are sent as one merged message when the buffer is flushed.
+The system SHALL deliver each merged batch to every chat room configured on the addressed target, by calling the Telegram Bot API `sendMessage` method once per room per flush. Delivery is asynchronous: rendered messages accumulate in a per-target buffer and reach the Bot API only when the buffer is flushed, as required by the `output-buffering` capability.
 
 #### Scenario: Target with multiple rooms
 
@@ -121,73 +121,3 @@ When a Bot API call fails, the system SHALL retry the same request through the n
 
 - **WHEN** every configured token fails during one delivery attempt
 - **THEN** the attempt stops after the last token and the request is not retried with the same token again
-
-### Requirement: Asynchronous per-target message buffering
-
-The system SHALL buffer rendered messages per target and flush each non-empty buffer every `flush_interval` seconds, joining the buffered messages into one merged message. Messages SHALL NOT be sent to the Bot API immediately upon arrival; a message SHALL be delivered no sooner than the next flush. The default `flush_interval` is 40 seconds.
-
-#### Scenario: Messages wait for flush
-
-- **WHEN** a message arrives for a target whose buffer has not been flushed
-- **THEN** the message is held in the buffer and no Bot API request is made for it
-
-#### Scenario: Flush sends one merged message
-
-- **WHEN** the flush interval elapses and the buffer holds three messages
-- **THEN** a single Bot API request is made whose text contains all three messages
-
-#### Scenario: Custom flush interval
-
-- **WHEN** the telegram output configuration sets `flush_interval`
-- **THEN** buffers are flushed at that interval
-
-### Requirement: Merged batches with configurable separator
-
-The system SHALL join buffered messages of one flush into a single message separated by the configured separator string, default `➿`. The separator SHALL occupy its own line: messages are joined as `<message>\n<separator>\n<message>`. Message order within a merged batch SHALL be arrival order.
-
-#### Scenario: Default separator
-
-- **WHEN** two messages are merged with default configuration
-- **THEN** the merged text is the first message, a line containing `➿`, then the second message
-
-#### Scenario: Custom separator
-
-- **WHEN** the telegram output configuration sets `separator`
-- **THEN** the configured string is used between buffered messages on its own line
-
-### Requirement: Pending retry of failed batches
-
-When a merged batch fails on every bot, the system SHALL keep the batch in an in-memory pending queue and retry it after `retry_timeout` seconds, repeating indefinitely until delivery succeeds. Retries SHALL use the same round-robin token selection. Undelivered batches SHALL NOT be persisted across restarts. The default `retry_timeout` is 30 seconds.
-
-#### Scenario: Failed batch is retried
-
-- **WHEN** a batch failed on all bots and `retry_timeout` has elapsed
-- **THEN** the batch is sent again through the Bot API
-
-#### Scenario: Pending batches are dropped on restart
-
-- **WHEN** the system is restarted while batches are pending
-- **THEN** the pending batches are gone and are not sent after restart
-
-#### Scenario: Custom retry timeout
-
-- **WHEN** the telegram output configuration sets `retry_timeout`
-- **THEN** failed batches are retried at that interval
-
-### Requirement: Batch ordering is not guaranteed across flushes
-
-The system SHALL preserve message order within one merged batch, but SHALL NOT guarantee delivery order between different batches: a batch pending retry MAY be delivered after newer batches.
-
-#### Scenario: Pending batch delivered late
-
-- **WHEN** a batch is pending retry and a newer batch is delivered successfully
-- **THEN** the pending batch is still retried, and its late delivery does not affect newer batches
-
-### Requirement: Liveness message bypasses buffering
-
-The startup liveness message SHALL be sent to the Bot API immediately, without waiting for a buffer flush.
-
-#### Scenario: Liveness at startup
-
-- **WHEN** the system starts with configured targets
-- **THEN** the liveness message is requested from the Bot API during startup, not deferred to the next flush

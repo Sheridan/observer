@@ -63,6 +63,6 @@ def test_render_failure_skips_delivery_and_router_keeps_working(router, delivere
     (templates / 'default.j2').write_text('rendered {{ rule_name }}')
     router.send_message({'rule_name': 'present', 'timestamp': datetime.datetime.now()}, ['main'])
     assert len(delivered_posts) == posts_after_startup
-    router._outputs[0]._tick()
+    router._outputs[0]._buffer.tick()
     assert len(delivered_posts) == posts_after_startup + 1
     assert delivered_posts[-1]['text'] == 'rendered present'
