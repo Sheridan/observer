@@ -31,7 +31,7 @@ class InputGrafana(InputPlugin, WebhookHelper):
         data = json.loads(body)
         st.ST.debugger().print('Grafana incoming', data)
         msg = self.make_message(data)
-        msg['rule_name'] = self.make_rile_name(msg['ruleName'])
+        msg['rule_name'] = self.make_rule_name(msg['ruleName'])
         msg['full_message'] = "[{0}] {1}".format(data['ruleName'], data['message'])
         if not msg['evalMatches']:
             msg.pop('evalMatches', None)
