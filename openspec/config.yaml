@@ -66,3 +66,27 @@ operations:
         or removed;
       # In review: if a name has to be decoded or misleads — that is a remark;
       # improve the name first, then clarify with a comment.
+
+# After a change is archived, commit the result and push it to origin, so the
+# archived change and its synced specs never stay unpushed on this machine.
+lifecycle:
+  actions:
+    git-commit-push:
+      title: Commit and push after archive
+      description: Commits all pending changes and pushes the current branch to origin.
+      instructions: |
+        The change is archived. Commit the result and push it:
+        1. Check `git status` in the repository root.
+        2. If the working tree has changes, stage everything with
+           `git add -A` and create a single commit. The commit message is in
+           English, imperative, and summarizes the archived change and its
+           effect (for example "Archive <change> and sync its specs"). Never
+           create an empty commit when the tree is clean.
+        3. Push the current branch to its upstream (`git push`).
+        4. Report the new commit and the push result. If the commit or the
+           push fails, leave the work in the local repository, report the
+           error to the user, and do not retry automatically.
+  triggers:
+    - on: change.archive.completed
+      action: git-commit-push
+      mode: auto
