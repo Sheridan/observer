@@ -4,4 +4,4 @@ __pycache__/
 
 # Test config with real data (repo root only; nested config files are tracked)
 /config.yaml
-example/storage/*
+examples/*/storage/*

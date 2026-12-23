@@ -21,6 +21,21 @@ context: |
   The root config.yaml contains real tokens and passwords and is gitignored —
   never copy its contents into artifacts, examples, or logs.
 
+  # Project layout
+
+  The repository keeps every kind of file in a fixed location:
+  - project code lives in `src/observer`, including the entry point
+    `src/observer/__main__.py`; it is run as
+    `PYTHONPATH=src python -m observer config.yaml` (the Makefile `start`
+    target wraps this) — no launcher script stays at the repository root;
+  - unit tests live in `tests/unit`;
+  - project documentation lives in `doc`;
+  - each configuration example is a self-contained `examples/<example>/`
+    directory holding its own config, templates, and storage.
+
+  New files are created in the directory matching their kind; source code,
+  tests, documentation, and examples never go anywhere else.
+
 operations:
   apply:
     guidance:

@@ -1,3 +1,3 @@
 
 start:
-	python observer.py config.yaml
+	PYTHONPATH=src python -m observer config.yaml
