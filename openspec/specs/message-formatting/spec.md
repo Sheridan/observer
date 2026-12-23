@@ -73,3 +73,12 @@ The system SHALL strip leading and trailing whitespace from loaded template cont
 
 - **WHEN** a template file begins or ends with blank lines
 - **THEN** the rendered message does not include those blank lines
+
+### Requirement: Rendering does not mutate the event
+
+The system SHALL render an event without modifying it, so that the same event delivered to several targets renders correctly for every delivery.
+
+#### Scenario: Same event delivered to two targets
+
+- **WHEN** one event is delivered to two targets
+- **THEN** each delivery renders the event's fields, including its timestamp, without failure
