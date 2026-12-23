@@ -4,6 +4,28 @@ The telegram output delivers formatted messages to Telegram chats through the
 Bot API. Each event rendered for a target is sent to every chat room listed on
 that target with HTML parse mode enabled and link previews disabled.
 
+## Routing
+
+Events reach outputs through named targets:
+
+- **Named target addressing.** The telegram output defines its named
+  targets in `output.telegram.targets`; inputs address delivery targets by
+  those names in their `outputs` lists, and an event lists the targets it
+  should be delivered to. Before each delivery the event is marked with
+  the receiving output plugin's name, so template selection can depend on
+  both the plugin and the event's rule name (see
+  [templates.md](templates.md)).
+- **Unknown targets are silently ignored.** When an event lists a target
+  name that no configured output plugin defines, the event is not delivered
+  to it and no error is reported — processing continues.
+- **Startup liveness message.** On startup the system sends a liveness
+  message identifying the host to every target of every configured output
+  plugin. It is the only delivery that bypasses buffering (see below).
+
+The output plugin itself is instantiated for each recognized plugin section
+present in the configuration (currently `telegram`); the system stops with
+a report when no output plugin is configured.
+
 ## Configuration options
 
 The output is configured in the `output.telegram` section of the config file:

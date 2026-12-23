@@ -14,21 +14,26 @@ EGIT_REPO_URI="https://github.com/Sheridan/observer.git"
 LICENSE="GPL-3"
 SLOT="0"
 KEYWORDS=""
+IUSE="systemd test"
+RESTRICT="!test? ( test )"
 
+# The journal bindings serve the journald input, so they follow the systemd
+# USE flag and are pulled in only when it is enabled.
 RDEPEND="
 	dev-lang/python:3.14=
 	dev-python/jinja2
 	dev-python/bottle
 	dev-python/requests
 	dev-python/pyyaml
-	dev-python/python-systemd
+	systemd? ( dev-python/python-systemd )
 	acct-user/observer
 "
 # acct-user.eclass: BDEPEND because src_install's fowners must resolve the
-# service user at build time; pytest powers the unit-test layer of src_test.
+# service user at build time. The test framework powers the unit-test layer
+# of src_test, so it is pulled in only when the test USE flag is enabled.
 BDEPEND="
 	acct-user/observer
-	dev-python/pytest
+	test? ( dev-python/pytest )
 "
 
 src_test() {
@@ -52,8 +57,10 @@ src_install() {
 	EOF
 	dobin "${T}/observer"
 
-	# Bundled examples travel as package documentation.
-	dodoc -r examples
+	# Documentation travels as package documentation: the README, the
+	# doc/ reference set, and the bundled examples.
+	dodoc README.md
+	dodoc -r doc examples
 
 	# System configuration and templates under /etc, which is
 	# CONFIG_PROTECTED: administrator edits survive upgrades. The config is
@@ -63,7 +70,7 @@ src_install() {
 	insopts -m0640 -gobserver
 	doins "${FILESDIR}/config.yaml"
 
-	systemd_dounit "${FILESDIR}/observer.service"
+	use systemd && systemd_dounit "${FILESDIR}/observer.service"
 
 	# State directory the service writes session storage into, kept across
 	# upgrades and owned by the service user.

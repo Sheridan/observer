@@ -49,6 +49,13 @@ context: |
   `pyproject.toml`, the Python version, installed files, the systemd unit —
   and fold any needed update into the change or report it to the user.
 
+  # Documentation freshness
+
+  When exploring or planning a change, check whether the project
+  documentation — the README and the `doc/` set — needs updating: new,
+  removed, or changed configuration keys, default values, or behavior — and
+  fold any needed update into the change or report it to the user.
+
 operations:
   apply:
     guidance:
