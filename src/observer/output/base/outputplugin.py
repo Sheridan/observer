@@ -10,6 +10,10 @@ class OutputPlugin(ObserverPlugin):
         print("You forgot to implement the send_message method")
         sys.exit()
 
+    def send_immediate(self, msg, target_name):
+        """Deliver a message that must not wait for buffering; outputs that buffer defer it to send_message."""
+        self.send_message(msg, target_name)
+
     def target_exists(self, target_name):
         for target in self._options['targets']:
             if target_name == target['name']:

@@ -34,7 +34,7 @@ def test_alert_without_eval_matches_is_delivered_once(observer, pseudo_bot_api, 
 
 def test_alert_with_eval_matches_is_split_per_match(observer, pseudo_bot_api, webhook_port,
                                                     post_alert, rendered_message, wait_until):
-    """Each eval match renders its own message carrying its matched metric, value, and tags."""
+    """Each eval match renders its own message; the batch delivers them merged in arrival order."""
     wait_until(lambda: len(pseudo_bot_api.send_message_posts()) == 1)
 
     post_alert(webhook_port, ruleName='Disk pressure', message='disk is filling up', evalMatches=[
@@ -42,10 +42,14 @@ def test_alert_with_eval_matches_is_split_per_match(observer, pseudo_bot_api, we
         {'metric': 'mem', 'value': 80, 'tags': {'host': 'srv1'}},
     ])
 
-    wait_until(lambda: len(pseudo_bot_api.send_message_posts()) == 3)
-    assert len(pseudo_bot_api.send_message_posts()) == 3
-    _, first = rendered_message(pseudo_bot_api.send_message_posts()[1]['form']['text'])
-    _, second = rendered_message(pseudo_bot_api.send_message_posts()[2]['form']['text'])
+    # Both split messages are buffered together and reach the Bot API as one merged
+    # batch: a single request carrying both renderings separated by the separator line.
+    wait_until(lambda: len(pseudo_bot_api.send_message_posts()) == 2)
+    assert len(pseudo_bot_api.send_message_posts()) == 2
+    merged_text = pseudo_bot_api.send_message_posts()[1]['form']['text']
+    first_part, second_part = merged_text.split('\n➿\n')
+    _, first = rendered_message(first_part)
+    _, second = rendered_message(second_part)
     assert first['matched_metric'] == 'cpu'
     assert first['matched_value'] == 95
     assert 'matched_tag_host' not in first

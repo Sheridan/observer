@@ -1,8 +1,10 @@
 ---
   debug: no
 
+  # Route outbound requests through a proxy: set `enabled` to yes and fill in
+  # real credentials. A proxy section without an `enabled` key counts as enabled.
   proxy:
-    enabled: yes
+    enabled: no
     host: 11.12.13.14
     port: 1080
     type: socks5
@@ -10,43 +12,60 @@
     pass: p!a$$w0rd
 
   session_storage:
-    storage_path: ./storage
+    storage_folder: ./storage
 
   formatter:
     templates_path: ./templates
 
   output:
-  - destination: telegram
-    token: 'AAAAA:BBBBB'
-    room:
-      name: Observers
-      id: '-12345677890'
-
-  router:
-  - name: To telegram
-    routes:
-    - source: grafana
-      destinations: telegram
-    - source: journald
-      destination: telegram
+    telegram:
+      # Bot token(s) for the Telegram API. A single `token` stays valid as a
+      # one-entry list; use `tokens` to rotate Bot API calls over several bots:
+      # tokens:
+      #   - 'AAAAA:BBBBB'
+      #   - 'CCCCC:DDDDD'
+      # Seconds between flushes of the per-target message buffer (default 40);
+      # messages arriving within one interval are merged into a single message
+      # separated by `separator` lines. Delivery is never instant: a message
+      # arrives no sooner than the next flush.
+      # flush_interval: 40
+      # Seconds a batch that failed on every bot waits before its next retry
+      # (default 30); retries continue indefinitely until delivery succeeds.
+      # Undelivered batches live in memory only and are lost on restart.
+      # retry_timeout: 30
+      # Separator line placed between the messages merged into one batch.
+      # separator: '➿'
+      token: 'AAAAA:BBBBB'
+      targets:
+      - name: Observers
+        destination:
+          rooms:
+          - '-12345677890'
 
   input:
-  - source: grafana
-    listen:
-    port: 3214
+    grafana:
+      listen:
+        interface: 0.0.0.0
+        port: 3214
+      outputs:
+      - Observers
 
-  - source: journald
-    rules:
-    - name: new_session
-      match:
-        positive: '^.*Started Session (?P<session_id>.+?) of user (?P<user>.+?)\.$'
-        negative: ''
-    - name: interface_status
-      match:
-        positive: '^.*kernel: .+? enp5s0: (?P<event>.+?)$'
-        negative: ''
+    journald:
+      rules:
+      - name: new_session
+        match:
+          positive: '^.*Started Session (?P<session_id>.+?) of user (?P<user>.+?)\.$'
+          negative: ''
+        outputs:
+        - Observers
+      - name: interface_status
+        match:
+          positive: '^.*kernel: .+? enp5s0: (?P<event>.+?)$'
+          negative: ''
+        outputs:
+        - Observers
 
-    - source: logfile
+    logfile:
       rules:
       - name: test
         identifier: sometest
@@ -54,4 +73,5 @@
           positive: '^.*test (?P<one>.+?) (?P<two>.+?) test.*$'
           negative: 'foo'
         path: /var/log/test.log
-        store_position: False
+        outputs:
+        - Observers

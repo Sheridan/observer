@@ -34,6 +34,7 @@ class OutputRouter:
             st.ST.debugger().print("Render failure", message)
 
     def send_alive(self):
+        """Send the startup liveness message to every target of every output without waiting for buffering."""
         for target_output in self._outputs:
             for target_name in target_output.targets():
-                target_output.send_message('🤖 I am alive at host <code>{0}</code>!'.format(socket.gethostname()), target_name)
+                target_output.send_immediate('🤖 I am alive at host <code>{0}</code>!'.format(socket.gethostname()), target_name)

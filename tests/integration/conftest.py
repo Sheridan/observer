@@ -19,6 +19,9 @@ SOURCE_PATH = os.path.join(REPOSITORY_ROOT, 'src')
 # Suffix of the Bot API path used for message deliveries, to filter recorded posts.
 SEND_MESSAGE_SUFFIX = '/sendMessage'
 
+# Prefix of the path segment that carries the bot token: /bot<token>/<method>.
+TOKEN_PATH_PREFIX = 'bot'
+
 # Answer served by the pseudo Bot API until a test switches it to something else.
 DEFAULT_RESPONSE = (200, b'{"ok": true, "result": {"message_id": 1}}')
 
@@ -37,8 +40,21 @@ DEFAULT_TEMPLATE_CONTENT = '{{ rule_name }}\n{{ _all_ }}'
 # Generous default so thread- and subprocess-based delivery has time to settle.
 DEFAULT_TIMEOUT_SECONDS = 20.0
 
+# Flush interval the generated configs use so buffered messages reach the pseudo
+# Bot API quickly instead of the 40-second production default. It stays wide
+# enough that messages arriving back-to-back reliably share one flush window.
+TEST_FLUSH_INTERVAL_SECONDS = 1.0
+
 # Polling interval used by the waiting helpers.
 POLL_INTERVAL_SECONDS = 0.1
+
+
+def bot_token_from_path(path):
+    """Extract the bot token carried by a Bot API path of the form /bot<token>/<method>."""
+    segments = path.strip('/').split('/')
+    if len(segments) < 2 or not segments[0].startswith(TOKEN_PATH_PREFIX):
+        return None
+    return segments[0][len(TOKEN_PATH_PREFIX):]
 
 
 class _BotApiHandler(http.server.BaseHTTPRequestHandler):
@@ -96,10 +112,15 @@ class PseudoBotApi:
         self._response = (status_code, body)
 
     def record_request(self, path, body, response_status):
-        """Store one POST: its path, its form fields, and the status answered with."""
+        """Store one POST: its path, its bot token, its form fields, and the status answered with."""
         form = {key: values[0] for key, values in parse_qs(body.decode('utf-8')).items()}
         with self._lock:
-            self.recorded_posts.append({'path': path, 'form': form, 'response_status': response_status})
+            self.recorded_posts.append({
+                'path': path,
+                'token': bot_token_from_path(path),
+                'form': form,
+                'response_status': response_status,
+            })
 
     def configured_response(self):
         """The status code and body the handler should answer with right now."""
@@ -108,6 +129,11 @@ class PseudoBotApi:
     def send_message_posts(self):
         """Recorded sendMessage calls in arrival order."""
         return [post for post in self.recorded_posts if post['path'].endswith(SEND_MESSAGE_SUFFIX)]
+
+    def send_message_posts_for_token(self, token):
+        """Recorded sendMessage calls made with the given bot token, in arrival order."""
+        return [post for post in self.recorded_posts
+                if post['token'] == token and post['path'].endswith(SEND_MESSAGE_SUFFIX)]
 
 
 class ObserverRunner:
@@ -151,23 +177,28 @@ class ObserverRunner:
         path.write_text('')
         return str(path)
 
-    def write_config(self, inputs, targets=None):
+    def write_config(self, inputs, targets=None, tokens=None):
         """Write a generated configuration into the temp folder and return its path."""
         if targets is None:
             targets = [{'name': 'main', 'rooms': ['1001']}]
+        telegram_output = {
+            'api_url': self._bot_api.base_url,
+            'flush_interval': TEST_FLUSH_INTERVAL_SECONDS,
+            'targets': [
+                {'name': target['name'], 'destination': {'rooms': target['rooms']}}
+                for target in targets
+            ],
+        }
+        # A single token keeps the classic configuration shape; a token list
+        # exercises the multi-bot rotation.
+        if tokens is None:
+            telegram_output['token'] = FAKE_BOT_TOKEN
+        else:
+            telegram_output['tokens'] = list(tokens)
         config = {
             'session_storage': {'storage_folder': self.storage_folder},
             'formatter': {'templates_path': str(self._templates_folder)},
-            'output': {
-                'telegram': {
-                    'token': FAKE_BOT_TOKEN,
-                    'api_url': self._bot_api.base_url,
-                    'targets': [
-                        {'name': target['name'], 'destination': {'rooms': target['rooms']}}
-                        for target in targets
-                    ],
-                },
-            },
+            'output': {'telegram': telegram_output},
             'input': inputs,
         }
         path = self._tmp_path / 'config.yaml'

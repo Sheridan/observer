@@ -30,13 +30,21 @@ def delivered_posts(monkeypatch):
 
 
 @pytest.fixture
-def router(options, delivered_posts):
+def router(options, delivered_posts, request):
     """An OutputRouter wired to one telegram target, with its startup posts recorded."""
     options['output']['telegram'] = {
         'token': 'test-token',
         'targets': [{'name': 'main', 'destination': {'rooms': ['1001']}}],
     }
-    return OutputRouter()
+    output = OutputRouter()
+    request.addfinalizer(lambda: [plugin_output.stop() for plugin_output in output._outputs])
+    return output
+
+
+def test_startup_sends_the_liveness_message_immediately(router, delivered_posts):
+    """The liveness request is issued during OutputRouter construction, not deferred to a flush."""
+    assert len(delivered_posts) == 1
+    assert 'I am alive' in delivered_posts[0]['text']
 
 
 def test_render_failure_skips_delivery_and_router_keeps_working(router, delivered_posts, tmp_path):
@@ -48,10 +56,13 @@ def test_render_failure_skips_delivery_and_router_keeps_working(router, delivere
     router.send_message({'rule_name': 'missing', 'timestamp': datetime.datetime.now()}, ['main'])
     assert len(delivered_posts) == posts_after_startup
 
-    # Once a template exists, the very next message renders and delivers as usual.
+    # Once a template exists, the very next message renders and reaches the output's buffer
+    # instead of going out immediately; the flush then delivers it as usual.
     templates = tmp_path / 'templates'
     templates.mkdir()
     (templates / 'default.j2').write_text('rendered {{ rule_name }}')
     router.send_message({'rule_name': 'present', 'timestamp': datetime.datetime.now()}, ['main'])
+    assert len(delivered_posts) == posts_after_startup
+    router._outputs[0]._tick()
     assert len(delivered_posts) == posts_after_startup + 1
     assert delivered_posts[-1]['text'] == 'rendered present'
