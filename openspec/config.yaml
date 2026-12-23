@@ -29,6 +29,7 @@ context: |
     `PYTHONPATH=src python -m observer config.yaml` (the Makefile `start`
     target wraps this) — no launcher script stays at the repository root;
   - unit tests live in `tests/unit`;
+  - integration tests live in `tests/integration`;
   - project documentation lives in `doc`;
   - each configuration example is a self-contained `examples/<example>/`
     directory holding its own config, templates, and storage.
