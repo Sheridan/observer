@@ -1,0 +1,50 @@
+# output-telegram Specification
+
+## Purpose
+
+Delivery of formatted messages to Telegram chats via the Bot API: per-target room lists, HTML rendering settings, optional IPv4-only connections, and non-fatal failure handling.
+
+## Requirements
+
+### Requirement: Message delivery to rooms
+
+The system SHALL deliver each message to every chat room configured on the addressed target, by calling the Telegram Bot API `sendMessage` method with the configured bot token.
+
+#### Scenario: Target with multiple rooms
+
+- **WHEN** a message is delivered to a telegram target whose configuration lists two rooms
+- **THEN** the Bot API `sendMessage` is called once per room
+
+### Requirement: HTML rendering without link previews
+
+The system SHALL send messages with HTML parse mode enabled and link previews disabled.
+
+#### Scenario: Message sent
+
+- **WHEN** a message is delivered through the Telegram Bot API
+- **THEN** the request specifies HTML parse mode and disables web page previews
+
+### Requirement: Optional IPv4-only mode
+
+When the telegram output configuration enables `ipv4`, the system SHALL force outbound connections to use IPv4.
+
+#### Scenario: IPv4 enabled
+
+- **WHEN** the output configuration sets `ipv4` to a truthy value
+- **THEN** outbound API connections are made over IPv4
+
+### Requirement: Failures are reported and non-fatal
+
+When a Bot API call fails at the transport level or returns a non-200 status, the system SHALL report the failure and continue processing; a failed delivery SHALL NOT stop the system or other deliveries.
+
+#### Scenario: API unreachable
+
+- **WHEN** a Bot API request raises a transport exception
+- **THEN** the exception is reported and the system keeps running
+
+#### Scenario: API returns an error status
+
+- **WHEN** the Bot API responds with a non-200 status
+- **THEN** the failure is reported and the system keeps running
+
+Note: as implemented, the non-200 report currently masks the response details behind an internal error (see the proposal's Impact section); the observable contract — reported failure, continued processing — is what this baseline specifies.

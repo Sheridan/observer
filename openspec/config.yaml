@@ -1,0 +1,49 @@
+schema: spec-driven
+
+# Rules below apply to all OpenSpec artifacts and to the project code.
+# Language policy lives in `context` (every workflow step receives it);
+# naming and comment rules live in `operations.apply.guidance` (needed when
+# writing code, to keep planning steps noise-free).
+
+context: |
+  # Language policy
+
+  All project prose is written in English:
+  - OpenSpec artifacts: proposal, specs, design, tasks;
+  - project documentation (README and other .md files);
+  - comments in code and configuration files;
+  - commit messages.
+
+  Chat communication with the user stays in the user's language.
+
+  # Secrets
+
+  The root config.yaml contains real tokens and passwords and is gitignored —
+  never copy its contents into artifacts, examples, or logs.
+
+operations:
+  apply:
+    guidance:
+      # Entity names: a name reflects its purpose — what it is and what role
+      # it plays. Name format (snake_case, PascalCase, kebab-case) follows the
+      # language or tool standard; these rules are about the meaning of a
+      # name, not its style.
+      - classes and types — what they represent; methods and functions — what
+        they do; fields, variables, constants, parameters — what they hold;
+      - no single-letter or cryptic abbreviations; short conventions already
+        established in the stack (for example, id, ctx) are acceptable;
+      - the name is the first line of documentation; a comment describes the
+        purpose more broadly but never replaces a clear name;
+      - do not rename identifiers dictated by external contracts — external
+        API keys, mandatory configuration file and protocol key names, and
+        other fixed values;
+      # Code comments: every named entity gets a brief comment describing its
+      # purpose — what it is and what role it plays. A comment never restates
+      # the code.
+      - comments are required for every class, every method and function,
+        every class field, every global variable and module-level constant;
+      - a comment must not repeat the entity name or restate the code; a
+        comment for a comment's sake is rewritten as a purpose description
+        or removed;
+      # In review: if a name has to be decoded or misleads — that is a remark;
+      # improve the name first, then clarify with a comment.
