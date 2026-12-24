@@ -1,14 +1,18 @@
-import requests
+import threading
+
 from observer.output.base import OutputPlugin
 from observer.messagebuffer import MessageBuffer
 from observer import st
-
-import socket
-import threading
-import requests.packages.urllib3.util.connection as urllib3_cn
+from observer import familytransport
 
 # Base address of the public Telegram Bot API, used when `api_url` is not configured.
 DEFAULT_API_URL = 'https://api.telegram.org'
+
+# The preferred_protocol value applied when the option is not configured.
+DEFAULT_PREFERRED_PROTOCOL = 'ipv6'
+
+# The address-family values the preferred_protocol option accepts.
+PREFERRED_PROTOCOLS = ('ipv6', 'ipv4')
 
 # Seconds between two dispatcher flush ticks when `flush_interval` is not configured.
 DEFAULT_FLUSH_INTERVAL = 40
@@ -19,17 +23,13 @@ DEFAULT_RETRY_TIMEOUT = 30
 # Separator line placed between buffered messages inside one merged batch.
 DEFAULT_SEPARATOR = '➿'
 
-
-def allowed_gai_family():
-    family = socket.AF_INET # force IPv4
-    return family
+# Seconds a Bot API connection attempt may take to establish; the read side stays unbounded.
+CONNECT_TIMEOUT_SECONDS = 5
 
 
 class OutputTelegram(OutputPlugin):
     def __init__(self):
         OutputPlugin.__init__(self, 'telegram')
-        if self._options['ipv4']:
-            self.set_ipv4_only()
         # Guards the round-robin token cursor, which the dispatcher thread and
         # the immediate-delivery send share; the message buffer takes its own
         # lock inside the delivery hook, never while this one is held.
@@ -49,8 +49,21 @@ class OutputTelegram(OutputPlugin):
 
     def check_options(self):
         """Default the optional settings and normalize the bot token list so configurations start normally."""
-        if 'ipv4' not in self._options:
-            self._options['ipv4'] = False
+        # The removed ipv4 key must fail loudly at startup instead of being mapped
+        # silently: the migration to preferred_protocol is explicit.
+        if 'ipv4' in self._options:
+            raise ValueError(
+                "telegram output no longer supports the 'ipv4' option; use 'preferred_protocol' ('ipv6' or 'ipv4') instead"
+            )
+        if 'preferred_protocol' not in self._options:
+            self._options['preferred_protocol'] = DEFAULT_PREFERRED_PROTOCOL
+        elif self._options['preferred_protocol'] not in PREFERRED_PROTOCOLS:
+            raise ValueError(
+                "telegram output 'preferred_protocol' accepts {0}, got '{1}'".format(
+                    ' or '.join("'{0}'".format(value) for value in PREFERRED_PROTOCOLS),
+                    self._options['preferred_protocol'],
+                )
+            )
         if 'api_url' not in self._options:
             self._options['api_url'] = DEFAULT_API_URL
         # A single `token` stays valid as a one-entry list; `tokens` wins when both are set.
@@ -64,9 +77,6 @@ class OutputTelegram(OutputPlugin):
             self._options['retry_timeout'] = DEFAULT_RETRY_TIMEOUT
         if 'separator' not in self._options:
             self._options['separator'] = DEFAULT_SEPARATOR
-
-    def set_ipv4_only(self):
-        urllib3_cn.allowed_gai_family = allowed_gai_family
 
     def stop(self):
         """Signal the dispatcher to end after its current tick and wait for it to finish."""
@@ -84,7 +94,11 @@ class OutputTelegram(OutputPlugin):
         url = '{0}/bot{1}/{2}'.format(self._options['api_url'], self._next_token(), method)
         try:
             st.ST.debugger().print('Sending', params)
-            r = requests.post(url, data=params, proxies=st.ST.proxy().requests_proxy())
+            # A fresh session per call mirrors the old requests.post semantics; the
+            # bounded connect keeps a blackholed preferred family from stalling delivery.
+            with familytransport.build_session(self._options['preferred_protocol']) as session:
+                r = session.post(url, data=params, proxies=st.ST.proxy().requests_proxy(),
+                                 timeout=(CONNECT_TIMEOUT_SECONDS, None))
             if r.status_code == 200:
                 st.ST.debugger().print('Api return:', r.json())
                 return True

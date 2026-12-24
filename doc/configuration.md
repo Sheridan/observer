@@ -143,8 +143,15 @@ output:
 - `api_url` — string (default `https://api.telegram.org`). Bot API base
   address; point it at a self-hosted Bot API proxy to change the endpoint.
   The standard `/bot<token>/<method>` path is appended.
-- `ipv4` — boolean (default `false`). When truthy, outbound API
-  connections are forced to IPv4.
+- `preferred_protocol` — string, `ipv6` or `ipv4` (default `ipv6`). The
+  address family outbound Bot API connections dial first: the A and AAAA
+  records of the API host are resolved together, the preferred family is
+  attempted first, and the other family is the fallback when the preferred
+  attempt fails to connect. A value other than `ipv6`/`ipv4` refuses
+  startup, and so does a configuration that still defines the removed
+  `ipv4` option — the error points at `preferred_protocol`. With a proxy
+  enabled, the proxy determines the target addressing; this option does
+  not alter the proxied connection.
 
 ## `input.grafana`
 

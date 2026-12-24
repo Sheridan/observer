@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Delivery of formatted messages to Telegram chats via the Bot API: per-target room lists, HTML rendering settings, optional IPv4-only connections, and non-fatal failure handling.
+Delivery of formatted messages to Telegram chats via the Bot API: per-target room lists, HTML rendering settings, preferred IP protocol dialing, and non-fatal failure handling.
 
 ## Requirements
 
@@ -29,19 +29,67 @@ The system SHALL send messages with HTML parse mode enabled and link previews di
 - **WHEN** a message is delivered through the Telegram Bot API
 - **THEN** the request specifies HTML parse mode and disables web page previews
 
-### Requirement: Optional IPv4-only mode
+### Requirement: Preferred IP protocol dialing
 
-When the telegram output configuration enables `ipv4`, the system SHALL force outbound connections to use IPv4. When the option is absent, IPv4-only mode SHALL be disabled and the output plugin SHALL initialize normally.
+When making an outbound Bot API connection, the system SHALL resolve the IPv4 and IPv6 addresses of the API host together and SHALL first attempt the connection over the address family named by the telegram output's `preferred_protocol` option, falling back to the other family when the preferred attempt fails to connect. The option SHALL accept the values `ipv6` and `ipv4`; when the option is absent, the system SHALL default to `ipv6`.
 
-#### Scenario: IPv4 enabled
+#### Scenario: Default prefers IPv6
 
-- **WHEN** the output configuration sets `ipv4` to a truthy value
-- **THEN** outbound API connections are made over IPv4
+- **WHEN** the output configuration does not define `preferred_protocol` and the API host resolves to both families
+- **THEN** the Bot API connection is first attempted over IPv6
 
-#### Scenario: IPv4 omitted
+#### Scenario: Explicit IPv4 preference
 
-- **WHEN** the output configuration does not define `ipv4`
-- **THEN** the output plugin initializes without forcing IPv4 and connections are not restricted to IPv4
+- **WHEN** the output configuration sets `preferred_protocol` to `ipv4` and the API host resolves to both families
+- **THEN** the Bot API connection is first attempted over IPv4
+
+#### Scenario: Fallback to the other family
+
+- **WHEN** connecting over the preferred family fails and an address of the other family is reachable
+- **THEN** the Bot API call succeeds over the other family and the delivery is unaffected
+
+#### Scenario: Both families fail
+
+- **WHEN** connections over all resolved addresses fail
+- **THEN** the failure is reported and the existing failure handling applies unchanged (report, batch retry queue)
+
+#### Scenario: Proxy determines target addressing
+
+- **WHEN** the proxy is enabled and a Bot API call is made
+- **THEN** the call is sent through the proxy and `preferred_protocol` does not alter the proxied connection
+
+### Requirement: Failed connection attempts are reported
+
+When establishing a Bot API connection, the system SHALL report each failed connection attempt to a resolved address as an operational log message carrying the attempted address, its address family, and the failure reason, and SHALL continue with the next resolved address. The report SHALL make the fallback visible even when a later attempt succeeds.
+
+#### Scenario: Fallback is visible in the log
+
+- **WHEN** the connection over the preferred family fails and a later attempt over the other family succeeds
+- **THEN** the failed attempt is reported with its address, family, and reason, and the message is delivered
+
+#### Scenario: Every attempt fails
+
+- **WHEN** connections to all resolved addresses fail
+- **THEN** each failed attempt is reported and the existing failure handling applies afterwards unchanged
+
+#### Scenario: First attempt succeeds
+
+- **WHEN** the first resolved address accepts the connection
+- **THEN** no connection-failure report is produced for that connection
+
+### Requirement: Preferred protocol option validation
+
+The system SHALL refuse to start when the telegram output's `preferred_protocol` option holds a value other than `ipv6` or `ipv4`, and SHALL refuse to start when the configuration still defines the removed `ipv4` option, reporting in each case what is wrong and what to use instead.
+
+#### Scenario: Invalid preferred_protocol value
+
+- **WHEN** the output configuration sets `preferred_protocol` to any value other than `ipv6` or `ipv4`
+- **THEN** the system refuses to start and reports the invalid value together with the accepted ones
+
+#### Scenario: Removed ipv4 option present
+
+- **WHEN** the output configuration still defines the removed `ipv4` key
+- **THEN** the system refuses to start and reports that `ipv4` is no longer supported, pointing at `preferred_protocol`
 
 ### Requirement: Failures are reported and non-fatal
 

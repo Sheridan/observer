@@ -23,11 +23,14 @@ RESTRICT="!test? ( test )"
 
 # The journal bindings serve the journald input, so they follow the systemd
 # USE flag and are pulled in only when it is enabled.
+# urllib3 is imported directly by the transport code, not only transitively
+# through requests.
 RDEPEND="
 	dev-lang/python:3.14=
 	dev-python/jinja2
 	dev-python/bottle
 	dev-python/requests
+	dev-python/urllib3
 	dev-python/pyyaml
 	systemd? ( dev-python/python-systemd )
 	acct-user/observer

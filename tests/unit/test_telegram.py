@@ -1,8 +1,8 @@
 import time
 
 import pytest
-import requests
 
+from observer import familytransport
 from observer.output import OutputTelegram
 
 
@@ -16,16 +16,42 @@ class FakeResponse:
         return {'ok': True}
 
 
-@pytest.fixture
-def recorded_posts(monkeypatch):
-    """Replace requests.post with a recorder so no real HTTP traffic can happen."""
-    posts = []
+class RecordingSession:
+    """A context-managed stand-in for the transport session, recording every post it receives."""
 
-    def fake_post(url, data=None, proxies=None):
-        posts.append({'url': url, 'data': data, 'proxies': proxies})
+    def __init__(self, posts, preferred_protocol):
+        # The list every recorded call appends its request dict to.
+        self._posts = posts
+        # The address-family preference the output asked the transport for.
+        self._preferred_protocol = preferred_protocol
+
+    def __enter__(self):
+        """Enter the context the way a requests session does, yielding the session itself."""
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        """Leave the context; nothing to close and nothing to suppress."""
+        return False
+
+    def post(self, url, data=None, proxies=None, timeout=None):
+        """Record one call and answer with the standard success response."""
+        self._posts.append({
+            'url': url,
+            'data': data,
+            'proxies': proxies,
+            'timeout': timeout,
+            'preferred_protocol': self._preferred_protocol,
+        })
         return FakeResponse()
 
-    monkeypatch.setattr(requests, 'post', fake_post)
+
+@pytest.fixture
+def recorded_posts(monkeypatch):
+    """Replace the transport session factory with a recorder so no real HTTP traffic can happen."""
+    posts = []
+    monkeypatch.setattr(
+        familytransport, 'build_session',
+        lambda preferred_protocol: RecordingSession(posts, preferred_protocol))
     return posts
 
 
@@ -66,11 +92,33 @@ class ControllableBotApi:
         return FakeResponse()
 
 
+class BotApiSession:
+    """A context-managed fake transport session routing every post through a ControllableBotApi."""
+
+    def __init__(self, bot_api):
+        # The fake Bot API that records the calls and decides which ones fail.
+        self._bot_api = bot_api
+
+    def __enter__(self):
+        """Enter the context the way a requests session does, yielding the session itself."""
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        """Leave the context; nothing to close and nothing to suppress."""
+        return False
+
+    def post(self, url, data=None, proxies=None, timeout=None):
+        """Route one call to the fake Bot API, which may raise to simulate a transport failure."""
+        return self._bot_api.handle(url, data, proxies)
+
+
 @pytest.fixture
 def bot_api(monkeypatch):
     """A fake Bot API whose failures tests can switch on and off between dispatcher ticks."""
     api = ControllableBotApi()
-    monkeypatch.setattr(requests, 'post', api.handle)
+    monkeypatch.setattr(
+        familytransport, 'build_session',
+        lambda preferred_protocol: BotApiSession(api))
     return api
 
 
@@ -155,10 +203,38 @@ def test_standard_path_is_appended_to_any_base_url(options, recorded_posts, buil
     assert recorded_posts[0]['url'] == api_url + '/bottest-token/sendMessage'
 
 
-def test_check_options_defaults_ipv4_to_disabled(options, build_output):
-    """Configurations without the ipv4 setting initialize with IPv4-only mode off."""
+def test_query_builds_the_session_with_the_configured_preferred_protocol(options, recorded_posts, build_output):
+    """Bot API calls dial through a transport session carrying the configured preferred_protocol."""
+    output = build_output(options, preferred_protocol='ipv4')
+    output._query('getMe')
+    assert recorded_posts[0]['preferred_protocol'] == 'ipv4'
+
+
+def test_query_bounds_the_connect_phase_and_never_bounds_the_read(options, recorded_posts, build_output):
+    """Bot API calls pass a bounded connect timeout with an unbounded read timeout."""
     output = build_output(options)
-    assert output._options['ipv4'] is False
+    output._query('getMe')
+    assert recorded_posts[0]['timeout'] == (5, None)
+
+
+def test_preferred_protocol_defaults_to_ipv6(options, build_output):
+    """Configurations without the preferred_protocol setting initialize with the IPv6 preference."""
+    output = build_output(options)
+    assert output._options['preferred_protocol'] == 'ipv6'
+
+
+@pytest.mark.parametrize('preferred_protocol', ['IPv6', 'v6', 'dual', ''])
+def test_invalid_preferred_protocol_fails_startup_with_a_clear_message(options, build_output, preferred_protocol):
+    """A preferred_protocol value outside ipv6/ipv4 refuses startup and names the value together with the accepted ones."""
+    with pytest.raises(ValueError, match="accepts 'ipv6' or 'ipv4', got '{0}'".format(preferred_protocol)):
+        build_output(options, preferred_protocol=preferred_protocol)
+
+
+@pytest.mark.parametrize('ipv4_value', [True, False])
+def test_removed_ipv4_key_fails_startup_pointing_at_preferred_protocol(options, build_output, ipv4_value):
+    """A configuration still defining the removed ipv4 key refuses startup, whatever its value, and points at preferred_protocol."""
+    with pytest.raises(ValueError, match="no longer supports the 'ipv4' option"):
+        build_output(options, ipv4=ipv4_value)
 
 
 def test_single_token_config_normalizes_to_a_one_entry_list(options, build_output):

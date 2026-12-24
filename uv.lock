@@ -241,6 +241,7 @@ dependencies = [
     { name = "pyyaml" },
     { name = "requests" },
     { name = "systemd-python" },
+    { name = "urllib3" },
 ]
 
 [package.dev-dependencies]
@@ -255,6 +256,7 @@ requires-dist = [
     { name = "pyyaml" },
     { name = "requests" },
     { name = "systemd-python" },
+    { name = "urllib3", specifier = ">=2,<3" },
 ]
 
 [package.metadata.requires-dev]

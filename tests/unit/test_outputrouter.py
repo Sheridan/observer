@@ -1,8 +1,8 @@
 import datetime
 
 import pytest
-import requests
 
+from observer import familytransport
 from observer.outputrouter import OutputRouter
 
 
@@ -16,16 +16,34 @@ class FakeResponse:
         return {'ok': True}
 
 
-@pytest.fixture
-def delivered_posts(monkeypatch):
-    """Replace requests.post with a recorder so no real HTTP traffic can happen."""
-    posts = []
+class RecordingSession:
+    """A context-managed stand-in for the transport session, recording every post's form fields."""
 
-    def fake_post(url, data=None, proxies=None):
-        posts.append(data)
+    def __init__(self, posts):
+        # The list every recorded call appends its form fields to.
+        self._posts = posts
+
+    def __enter__(self):
+        """Enter the context the way a requests session does, yielding the session itself."""
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        """Leave the context; nothing to close and nothing to suppress."""
+        return False
+
+    def post(self, url, data=None, proxies=None, timeout=None):
+        """Record one call's form fields and answer with the standard success response."""
+        self._posts.append(data)
         return FakeResponse()
 
-    monkeypatch.setattr(requests, 'post', fake_post)
+
+@pytest.fixture
+def delivered_posts(monkeypatch):
+    """Replace the transport session factory with a recorder so no real HTTP traffic can happen."""
+    posts = []
+    monkeypatch.setattr(
+        familytransport, 'build_session',
+        lambda preferred_protocol: RecordingSession(posts))
     return posts
 
 

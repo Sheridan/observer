@@ -9,6 +9,9 @@ dependencies = [
     "Jinja2",
     "bottle",
     "requests",
+    # The transport code imports urllib3 directly and subclasses its 2.x
+    # internals; a 3.x major may rearrange them, hence the <3 bound.
+    "urllib3>=2,<3",
     "PyYAML",
     # Journal input; source distribution, built against the host libsystemd.
     "systemd-python",

@@ -46,8 +46,15 @@ The output is configured in the `output.telegram` section of the config file:
   batch (default `➿`).
 - `api_url` — Bot API base address (default `https://api.telegram.org`); point
   it at a self-hosted Bot API proxy to change the endpoint.
-- `ipv4` — when enabled, outbound API connections are forced to IPv4
-  (default: disabled).
+- `preferred_protocol` — the address family outbound API connections dial
+  first (default `ipv6`): the A and AAAA records of the API host are
+  resolved together, the preferred family is attempted first, and the
+  other family is the fallback when the preferred attempt fails. Every
+  failed connection attempt is reported to the operational log with its
+  address, family, and reason. Accepted values are `ipv6` and `ipv4`; a
+  configuration that still defines the removed `ipv4` option refuses
+  startup with an error pointing at `preferred_protocol`. With a proxy
+  enabled, the proxy determines the target addressing.
 
 ## Delivery semantics
 
