@@ -60,8 +60,12 @@ src_install() {
 	doins -r src/observer
 
 	# Launcher mirroring `python -m observer` under the selected interpreter.
+	# The `-P` (safe path) shebang flag keeps the script directory
+	# (/usr/bin) out of sys.path, so python-exec2 wrapper scripts carried
+	# there by other packages (bottle.py from dev-python/bottle) cannot
+	# shadow the site-packages imports.
 	cat > "${T}/observer" <<-EOF
-		#!/usr/bin/${EPYTHON}
+		#!/usr/bin/${EPYTHON} -P
 		import runpy
 		runpy.run_module('observer', run_name='__main__', alter_sys=True)
 	EOF

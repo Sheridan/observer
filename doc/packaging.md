@@ -39,7 +39,11 @@ Installation places:
 
 - the observer module into the interpreter's site directory;
 - an executable `/usr/bin/observer` launcher that mirrors
-  `python -m observer` under the selected interpreter;
+  `python -m observer` under the selected interpreter. Its shebang
+  carries `-P` (safe path), keeping the script directory (`/usr/bin`)
+  out of `sys.path` so python-exec2 wrapper scripts carried there by
+  other packages — `bottle.py` from `dev-python/bottle`, for example —
+  cannot shadow the site-packages imports;
 - the README and the `doc/` documentation set — including this document —
   plus the bundled `examples/`, as package documentation under
   `/usr/share/doc/observer-9999/`.
