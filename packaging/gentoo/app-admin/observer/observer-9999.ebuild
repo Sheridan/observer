@@ -14,6 +14,10 @@ EGIT_REPO_URI="https://github.com/Sheridan/observer.git"
 LICENSE="GPL-3"
 SLOT="0"
 KEYWORDS=""
+# Live-ebuild declaration: portage grants the unpack phase network access
+# only to ebuilds marked live, which the git-r3 fetch needs under
+# FEATURES="network-sandbox".
+PROPERTIES="live"
 IUSE="systemd test"
 RESTRICT="!test? ( test )"
 
@@ -35,6 +39,12 @@ BDEPEND="
 	acct-user/observer
 	test? ( dev-python/pytest )
 "
+
+# Observer is pure Python: there is nothing to compile, and the repository
+# Makefile is a developer convenience whose default target starts the
+# service — the merge must not run it. The explicit no-op keeps portage's
+# default_src_compile from invoking emake on that Makefile.
+src_compile() { :; }
 
 src_test() {
 	local -x PYTHONPATH="${S}/src"
