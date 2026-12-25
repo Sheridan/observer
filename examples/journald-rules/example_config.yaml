@@ -1,0 +1,264 @@
+---
+# Ready-to-paste journald rules: 33 rules covering common host events
+# (interface state, sshd, systemd services, OOM kills, storage errors, logind
+# sessions, LLM server units) plus gateway-style events (dhcpd, fail2ban,
+# pppd, certbot, a provider watchdog). Every rule is paired with a message
+# template under templates/telegram/ — the rule name is the template file
+# stem. Copy whole rule blocks or single rules into your own config's
+# input.journald.rules. All tokens, rooms, and host values are placeholders;
+# the interface names in interface_status are examples — replace them with
+# your host's real interfaces.
+debug: no
+
+session_storage:
+  storage_folder: ./storage
+
+formatter:
+  templates_path: ./templates
+
+output:
+  telegram:
+    # Bot token pool: Bot API calls are rotated round-robin over the listed
+    # bots. A single `token` entry also works; keep as many as you own.
+    tokens:
+    - 'AAAAA:BBBBB'
+    - 'CCCCC:DDDDD'
+    targets:
+    - name: Observers
+      destination:
+        rooms:
+        - '-12345677890'
+
+input:
+  # Optional event listener: Grafana alert webhooks POST to
+  # http://<host>:<port>/grafana/ and are routed to the listed outputs.
+  # Bind to loopback unless another host must reach the webhook.
+  grafana:
+    listen:
+      interface: '::1'
+      port: 3214
+    outputs:
+    - Observers
+
+  journald:
+    rules:
+      # --- link state -------------------------------------------------
+      # Replace the interface names with the host's real ones; the
+      # alternation matches kernel link-up/link-down lines for any of them.
+    - name: interface_status
+      match:
+        positive: 'kernel: .+? (?P<interface>(enp5s0|wlan0)): (?P<event>.*)'
+      outputs:
+      - Observers
+
+      # --- generic host rules ------------------------------------------
+      # Match against the journal message text; the identifier prefix
+      # (ssh.*, systemd.*, kernel:, ...) anchors each rule to its source.
+    - name: sshd_listening
+      match:
+        positive: 'ssh.*: Server listening on (?P<address>.+?) port (?P<port>.+?)\.'
+      outputs:
+      - Observers
+    - name: sshd_bad_negotiation
+      match:
+        positive: 'ssh.*: Unable to negotiate with (?P<client_address>.+?) port (?P<client_port>.+?): no matching host key type found. Their offer: (?P<client_keys_offer>.+?) \[(?P<step>.+?)\]'
+      outputs:
+      - Observers
+    - name: sshd_no_negotiation
+      match:
+        positive: 'ssh.*: Did not receive identification string from (?P<client_address>.+?) port (?P<client_port>.*)'
+      outputs:
+      - Observers
+      # Example line: ssh-daemon[494051]: Invalid user cassandra from
+      # 45.67.230.193 port 55516
+    - name: sshd_invalid_user
+      match:
+        positive: 'ssh.*: Invalid user (?P<user>.+?) from (?P<client_address>.+?) port (?P<client_port>.*)'
+      outputs:
+      - Observers
+    - name: sshd_port_bind_failed
+      match:
+        positive: 'ssh.*: Bind to port (?P<listen_port>.+?) on (?P<listen_address>.+?) failed: (?P<cause>.+?)\.'
+      outputs:
+      - Observers
+    - name: sshd_bad_config
+      match:
+        positive: 'ssh.*: /etc/ssh/sshd_config: (?P<cause>.*)'
+      outputs:
+      - Observers
+    - name: sshd_bad_protocol
+      match:
+        positive: 'ssh.*: Bad protocol version identification ''(?P<protocol_string>.+?)'' from (?P<client_address>.+?) port (?P<client_port>.*)'
+      outputs:
+      - Observers
+    - name: sshd_user_not_allowed
+      match:
+        positive: 'ssh.*: User (?P<user>.+?) from (?P<client_address>.+?) not allowed because not listed in AllowUsers'
+      outputs:
+      - Observers
+    - name: sshd_user_accepted
+      match:
+        positive: 'ssh.*: Accepted publickey for (?P<user>.+?) from (?P<client_address>.+?) port (?P<client_port>.+?) (?P<client_protocol>.+?): (?P<client_keytype>.+?) (?P<client_keysubtype>.+?):(?P<client_key>.*)'
+      outputs:
+      - Observers
+    - name: sshd_user_disconnect
+      match:
+        positive: 'ssh.*: Disconnected from user (?P<user>.+?) (?P<client_address>.+?) port (?P<client_port>.*)'
+      outputs:
+      - Observers
+    - name: systemd_service_start_stop
+      match:
+        positive: 'systemd.*: (?P<action>(Stopped|Started)) (?P<service_description>.*)'
+        # Matching is case-sensitive; session lines carry 'User' with a
+        # capital U, so the negative filter must cover [Uu]ser — a
+        # lowercase-only filter would leak every login into the output.
+        negative: '(Session.*[Uu]ser|(Reached|Stopped) target|mount wrapper|User Manager|scheduled as timer)'
+      outputs:
+      - Observers
+      # Example: kernel: Out of memory: Killed process 12345 (basalt-ampere)
+      # total-vm:...kB, anon-rss:...kB — also catches the cgroup variant
+      # «Memory cgroup out of memory: Killed process ...».
+    - name: oom_killed
+      match:
+        positive: 'kernel: .*Killed process (?P<pid>\d+) \((?P<comm>[^)]+)\) (?P<details>.+)'
+      outputs:
+      - Observers
+      # Catches the block-level summary lines only; the ata-/nvme per-device
+      # lines are deliberately skipped because they arrive as a batch
+      # alongside every I/O error.
+    - name: storage_error
+      match:
+        positive: 'kernel: .*(?P<error>I/O error.*|Buffer I/O error.*|EXT4-fs error.*|Remounting filesystem read-only.*)'
+      outputs:
+      - Observers
+      # Example: systemd-logind[1822]: New session 'c22' of user 'sheridan'
+      # with class 'user' and type 'tty'. Manager sessions (a systemd --user
+      # instance per session) are filtered out to avoid duplicates.
+    - name: new_session
+      match:
+        positive: 'systemd-logind: New session ''(?P<session_id>.+?)'' of user ''(?P<user>.+?)'' with class ''(?P<class>.+?)'' and type ''(?P<type>.+?)'''
+        negative: 'class ''manager'''
+      outputs:
+      - Observers
+      # LLM server unit events: adapt the unit names to your own service.
+      # Example: basalt-ampere[206406]: [server] loaded   53.2GiB 22.6s
+      # cuda1=21.7GiB cuda0=6.8GiB ram=24.7GiB
+    - name: llm_model_loaded
+      match:
+        positive: 'basalt.*: \[server\] loaded\s+(?P<total>[\d.]+GiB)\s+(?P<time>[\d.]+)s\s+(?P<placement>.+)'
+      outputs:
+      - Observers
+      # «Model ready» signal: the '[server] ready ...' line is printed before
+      # the weights load, so it is not a signal; per-request telemetry is
+      # deliberately not captured.
+    - name: llm_model_ready
+      match:
+        positive: 'basalt.*: \[server\] weights\s+loaded, ctx=(?P<ctx>\d+) images=(?P<images>\S+)'
+      outputs:
+      - Observers
+      # Covers both a hard unit failure and the start-limit message
+      # (StartLimitBurst) of the LLM server units.
+    - name: llm_unit_failed
+      match:
+        positive: 'systemd: (?P<unit>(basalt|strata)[^:]*\.service): (?P<problem>Failed with result ''(?P<result>[\w-]+)''|Start request repeated too quickly)'
+      outputs:
+      - Observers
+
+      # --- gateway-style rules ------------------------------------------
+      # ISC dhcpd lease events: two wordings each for the IPv4 DHCPACK and
+      # the IPv6 NA reply, static and dynamic assignments alike.
+    - name: dhcpd4_dhcpack_to
+      match:
+        positive: 'dhcpd.*: DHCPACK to (?P<address>.+?) \((?P<mac>.+?)\) via (?P<interface>.*)'
+      outputs:
+      - Observers
+    - name: dhcpd4_dhcpack_to_guest
+      match:
+        positive: 'dhcpd.*: DHCPACK on (?P<address>.+?) to (?P<mac>.+?) via (?P<interface>.*)'
+      outputs:
+      - Observers
+    - name: dhcpd6_na_to
+      match:
+        positive: 'dhcpd.*: Reply NA: address (?P<address>.+?) to client with duid (?P<duid>.+?) iaid = (?P<iaid>.+?) static'
+      outputs:
+      - Observers
+    - name: dhcpd6_na_to_guest
+      match:
+        positive: 'dhcpd.*: Reply NA: address (?P<address>.+?) to client with duid (?P<duid>.+?) iaid = (?P<iaid>.+?) valid for (?P<valid_period_seconds>.+?) seconds'
+      outputs:
+      - Observers
+      # fail2ban runs with logtarget = STDOUT, so its journald identifier is
+      # fail2ban-server (not fail2ban); anchoring on NOTICE skips the noisy
+      # INFO 'Found' lines, and \S+ covers IPv6 addresses. Example:
+      # fail2ban-server[1831]: ... NOTICE  [sshd] Ban 106.13.177.208
+    - name: fail2ban_ban
+      match:
+        positive: 'fail2ban-server: .*NOTICE\s+\[(?P<jail>[^\]]+)\]\s+(?P<action>Unban|Ban)\s+(?P<ip>\S+)'
+      outputs:
+      - Observers
+      # Anchor on pppd: rather than pon: — pon duplicates the pppd lines in
+      # the journal and would double-deliver. pppd writes «local  IP
+      # address» with two spaces; \s+ covers the spacing.
+    - name: pppd_wan_up
+      match:
+        positive: 'pppd: local\s+IP address (?P<ip>.+)'
+      outputs:
+      - Observers
+      # Link drop, authentication failure, and peer-initiated terminator;
+      # the constant noise (sif6addr failures, secret-file warnings, LCP
+      # echo) is deliberately not matched.
+    - name: pppd_wan_down
+      match:
+        positive: 'pppd: .*(?P<event>Connection terminated|authentication failed|rcvd \[LCP TermReq)'
+      outputs:
+      - Observers
+      # Anchored on the renewal start line; the timer's skip messages
+      # («not yet due», «No renewals were attempted.») are not caught.
+    - name: certbot_renew_done
+      match:
+        positive: 'certbot-renew: .*Renewing an existing certificate'
+      outputs:
+      - Observers
+    - name: certbot_renew_failed
+      match:
+        positive: 'certbot-renew: .*Failed to renew certificate (?P<cert>\S+) with error: (?P<error>.+)'
+      outputs:
+      - Observers
+      # Backstop for a hard unit crash: non-zero exit without any certbot
+      # message.
+    - name: certbot_renew_crashed
+      match:
+        positive: 'systemd: certbot-renew\.service: (?P<problem>Failed.*)'
+      outputs:
+      - Observers
+      # Events of a custom ISP failover watchdog script logging via
+      # logger -t provider-watchdog (identifier = provider-watchdog).
+      # Example: provider-watchdog: DEGRADED provider=rt
+      # unreachable=8.8.8.8,1.1.1.1 layer1=down
+    - name: provider_watchdog_degraded
+      match:
+        positive: 'provider-watchdog: DEGRADED provider=(?P<provider>\S+) unreachable=(?P<unreachable>\S+) layer1=(?P<layer1>\S+)'
+      outputs:
+      - Observers
+    - name: provider_watchdog_switch
+      match:
+        positive: 'provider-watchdog: SWITCH to=(?P<provider>\S+) reason=(?P<reason>\S+)'
+      outputs:
+      - Observers
+    - name: provider_watchdog_failback
+      match:
+        positive: 'provider-watchdog: FAILBACK to=(?P<provider>\S+)'
+      outputs:
+      - Observers
+    - name: provider_watchdog_all_down
+      match:
+        positive: 'provider-watchdog: ALL_DOWN (?P<detail>.+)'
+      outputs:
+      - Observers
+      # Informational: marks the series changing back to the healthy
+      # provider.
+    - name: provider_watchdog_recovered
+      match:
+        positive: 'provider-watchdog: RECOVERED provider=(?P<provider>\S+)'
+      outputs:
+      - Observers

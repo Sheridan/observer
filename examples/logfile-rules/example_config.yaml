@@ -1,0 +1,124 @@
+---
+# Ready-to-paste logfile rules: 9 rules watching plain-text logs — the 7
+# Gentoo emerge/portage logs (package downloads, syncs, merges, failures)
+# and 2 strata model-server liveness markers (model load and readiness).
+# Every rule is paired with a message template under templates/telegram/ —
+# the rule name is the template file stem. Copy whole rule blocks or single
+# rules into your own config's input.logfile.rules; adjust paths and
+# identifiers to your logs. All tokens and rooms are placeholders.
+debug: no
+
+session_storage:
+  storage_folder: ./storage
+
+formatter:
+  templates_path: ./templates
+
+output:
+  telegram:
+    # A single bot token; `tokens:` with several entries rotates Bot API
+    # calls round-robin over several bots (see examples/journald-rules/).
+    token: 'AAAAA:BBBBB'
+    targets:
+    - name: Observers
+      destination:
+        rooms:
+        - '-12345677890'
+
+input:
+  logfile:
+    # The logfile input tails each configured path and matches new lines
+    # against the rules pointing at it; read positions persist in the
+    # storage folder across restarts. /var/log/emerge*.log is owned by
+    # portage:portage with mode 660 — the observer user needs group access
+    # to read them (on Ansible-managed hosts this is the
+    # observer_extra_groups concern).
+    rules:
+      # --- Gentoo emerge logs -------------------------------------------
+      # The fetch log records downloads; the merge log records the run
+      # itself. The identifier is the log's owner tag, portage.
+    - name: emerge_download_start
+      identifier: portage
+      path: /var/log/emerge-fetch.log
+      match:
+        positive: '>>> Downloading ''(?P<url>.+?)'''
+      outputs:
+      - Observers
+      # aria2c summary line (the current fetcher):
+      # c884d8|OK  |   176KiB/s|/var/cache/distfiles/foo.tar.gz.__download__
+      # The table header is not matched: the speed field starts with a
+      # digit (\d).
+    - name: emerge_download_done
+      identifier: portage
+      path: /var/log/emerge-fetch.log
+      match:
+        positive: '(?P<gid>\w+)\|(?P<stat>\w+)\s*\|\s*(?P<avg_speed>\d[^|]*?)\|(?P<file_location>\S+)'
+      outputs:
+      - Observers
+    - name: emerge_rsync_start
+      identifier: portage
+      path: /var/log/emerge.log
+      match:
+        positive: '.+?: >>> Starting rsync with (?P<rsync_url>.*)'
+      outputs:
+      - Observers
+      # Two spaces follow the timestamp colon in the emerge.log format.
+    - name: emerge_start
+      identifier: portage
+      path: /var/log/emerge.log
+      match:
+        positive: '.+?:  >>> emerge \((?P<package_num>.+?) of (?P<queue_size>.+?)\) (?P<package>.+?) to (?P<destination>.*)'
+      outputs:
+      - Observers
+    - name: emerge_done
+      identifier: portage
+      path: /var/log/emerge.log
+      match:
+        positive: '.+?:  ::: completed emerge \((?P<package_num>.+?) of (?P<queue_size>.+?)\) (?P<package>.+?) to (?P<destination>.*)'
+      outputs:
+      - Observers
+      # Run outcome line: «1647689684:  *** exiting unsuccessfully with
+      # status '1.'.» The «>>> Failed to emerge ..., Log file:» line never
+      # reaches emerge.log (terminal only), so this pattern is the failure
+      # signal.
+    - name: emerge_failed
+      identifier: portage
+      path: /var/log/emerge.log
+      match:
+        positive: '.*exiting unsuccessfully(?: with status ''(?P<status>[^''.]+).)?'
+      outputs:
+      - Observers
+      # Repository sync failure: «1762769682: !!! git fetch error in
+      # /var/db/repos/yandex».
+    - name: emerge_sync_error
+      identifier: portage
+      path: /var/log/emerge.log
+      match:
+        positive: '.+?: !!! git fetch error in (?P<repo>.+)'
+      outputs:
+      - Observers
+
+      # --- strata model-server logs --------------------------------------
+      # The strata instance runs outside a systemd unit (started manually),
+      # so its liveness markers come from the instance's file log. Replace
+      # <model> with the model directory name; the identifier tags the
+      # event stream as strata/<model>.
+    - name: strata_loaded
+      identifier: strata/<model>
+      path: /var/lib/strata/<model>/strata-<model>.log
+      match:
+        # Example: strata generate: loaded 31.88 GiB at 2.65 GiB/s
+        positive: 'strata generate: loaded (?P<total>[\d.]+) GiB at (?P<speed>[\d.]+) GiB/s'
+      outputs:
+      - Observers
+      # The «before the first request» wording makes this a startup marker;
+      # per-request chatter does not match it. Example:
+      # strata serve: conversation copy stream ready on GPU 0 before the
+      # first request
+    - name: strata_ready
+      identifier: strata/<model>
+      path: /var/lib/strata/<model>/strata-<model>.log
+      match:
+        positive: 'strata serve: conversation copy stream ready on GPU (?P<gpu>\d+) before the first request'
+      outputs:
+      - Observers

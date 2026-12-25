@@ -20,7 +20,11 @@ and stopping without serving.
 
 The complete worked example lives in
 [`examples/basic/example_config.yaml`](../examples/basic/example_config.yaml)
-with its templates and storage; per-section snippets below link to it.
+with its templates and storage; per-section snippets below link to it. The
+rule cookbooks [`examples/journald-rules/`](../examples/journald-rules/)
+and [`examples/logfile-rules/`](../examples/logfile-rules/) hold
+ready-to-paste rule sets for the journald and logfile inputs, every rule
+paired with its message template.
 
 ## Section overview
 
@@ -308,3 +312,11 @@ with placeholder values only:
         outputs:
         - Observers
 ```
+
+Further self-contained examples:
+[`examples/journald-rules/`](../examples/journald-rules/) (33 journald
+rules — interface state, sshd, systemd services, OOM kills, storage
+errors, sessions, dhcpd, fail2ban, pppd, certbot, provider watchdog) and
+[`examples/logfile-rules/`](../examples/logfile-rules/) (9 logfile rules —
+Gentoo emerge logs and model-server liveness markers), each pairing every
+rule with its message template under `templates/telegram/`.

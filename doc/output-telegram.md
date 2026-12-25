@@ -33,7 +33,9 @@ The output is configured in the `output.telegram` section of the config file:
 - `token` — a single bot token. Stays valid as a one-entry token list.
 - `tokens` — a list of bot tokens; Bot API calls rotate over them round-robin.
   When both `token` and `tokens` are set, `tokens` wins. At least one of the
-  two is required: the output refuses to start without any token.
+  two is required: the output refuses to start without any token. The
+  [`examples/journald-rules/`](../examples/journald-rules/) config
+  demonstrates the pool: two placeholder tokens rotating over one target.
 - `targets` — the list of named targets this output serves. Each target has a
   `name` (what inputs address in their `outputs` lists) and
   `destination.rooms`, the chat rooms that receive the target's messages.

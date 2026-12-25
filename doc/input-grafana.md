@@ -10,7 +10,10 @@ documented in [configuration.md](configuration.md).
 Alert notifications are accepted as HTTP POST requests at the path
 `/grafana/`, on the interface and port given in `input.grafana.listen`.
 Both default independently: without `listen.interface` or `listen.port`,
-the webhook listens on all interfaces (`0.0.0.0`) port `3214`.
+the webhook listens on all interfaces (`0.0.0.0`) port `3214`. A full
+configuration showing the listener — bound to loopback (`::1`) on port
+`3214` — alongside a set of journald rules lives in
+[`examples/journald-rules/`](../examples/journald-rules/).
 
 ## One event per alert in the payload
 

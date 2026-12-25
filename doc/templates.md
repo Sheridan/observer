@@ -36,6 +36,13 @@ positions 2–4 are never tried. An event whose rule has no template of its
 own — the logfile `test` rule of [input-logfile.md](input-logfile.md), for
 instance — falls through to position 4, the global default.
 
+The rule cookbooks extend position 1 to full paired sets:
+[`examples/journald-rules/templates/telegram/`](../examples/journald-rules/templates/telegram/)
+holds one template per each of the 33 journald rules, and
+[`examples/logfile-rules/templates/telegram/`](../examples/logfile-rules/templates/telegram/)
+one per each of the 9 logfile rules — the template file stem is always the
+rule name.
+
 ## Worked example: the global default
 
 `default.j2` renders the timestamp and a JSON dump of every field:

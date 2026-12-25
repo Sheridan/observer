@@ -39,6 +39,13 @@ create your own, starting from
 [`examples/basic/example_config.yaml`](../examples/basic/example_config.yaml),
 and fill in the bot token and targets.
 
+Copy-paste-ready rule fragments and their paired message templates live in
+[`examples/journald-rules/`](../examples/journald-rules/) and
+[`examples/logfile-rules/`](../examples/logfile-rules/). Each example
+directory is self-contained — its config uses relative `./storage` and
+`./templates` paths, so run an example with its own directory as the working
+directory.
+
 ## Tests
 
 The test suite runs inside the isolated project environment; the first run

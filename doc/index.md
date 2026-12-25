@@ -59,5 +59,8 @@ folder (`configuration`, `rule-matching`, `input-grafana`,
 `output-telegram`, `output-buffering`, `network-proxy`, `session-storage`,
 `gentoo-packaging`, `dev-environment`).
 
-A runnable worked example — config, templates, and storage — lives in
-[`examples/basic/`](../examples/basic/).
+Runnable worked examples — config, templates, and storage — live in
+[`examples/basic/`](../examples/basic/); the rule cookbooks
+[`examples/journald-rules/`](../examples/journald-rules/) and
+[`examples/logfile-rules/`](../examples/logfile-rules/) extend them with
+42 copy-paste-ready rules, every rule paired with its message template.

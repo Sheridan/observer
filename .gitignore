@@ -4,7 +4,11 @@ __pycache__/
 
 # Test config with real data (repo root only; nested config files are tracked)
 /config.yaml
+# Example storage holds runtime state (untracked), but the folders are
+# tracked via .gitkeep so every example is runnable from a fresh clone —
+# session storage does not create a missing folder.
 examples/*/storage/*
+!examples/*/storage/.gitkeep
 
 # Disposable content: project environment, temporary files, temporary scripts
 trash/

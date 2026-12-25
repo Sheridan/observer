@@ -37,6 +37,13 @@ and libsystemd headers for the journal input's dependency).
 environment; on startup every configured target receives a liveness
 message.
 
+Copy-paste-ready rule fragments — every rule paired with its message
+template — live in [`examples/journald-rules/`](examples/journald-rules/)
+(33 journald rules: interface state, sshd, systemd services, OOM kills,
+storage errors, sessions, dhcpd, fail2ban, pppd, certbot, provider
+watchdog) and [`examples/logfile-rules/`](examples/logfile-rules/) (9
+logfile rules: Gentoo emerge logs and model-server liveness markers).
+
 ## Documentation
 
 The whole doc set — configuration reference, rule matching, each input,
